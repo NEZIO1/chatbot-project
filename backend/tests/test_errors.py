@@ -1,5 +1,5 @@
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
@@ -33,6 +33,14 @@ def app() -> FastAPI:
     @app.get("/_test/boom")
     def boom():
         raise RuntimeError("secret internal failure")
+
+    @app.get("/_test/http-string-detail")
+    def http_string_detail():
+        raise HTTPException(401, "Chave de API inválida.", headers={"WWW-Authenticate": "Bearer"})
+
+    @app.get("/_test/http-structured-detail")
+    def http_structured_detail():
+        raise HTTPException(400, {"campo": "valor"})
 
     return app
 
@@ -101,3 +109,49 @@ def test_unhandled_exception_returns_500_without_stack_trace(client: TestClient)
     assert "Traceback" not in response.text
     assert "secret internal failure" not in response.text
     assert "RuntimeError" not in response.text
+
+
+def test_unknown_path_returns_404_problem_json(client: TestClient):
+    response = client.get("/_test/nao-existe")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "Recurso não encontrado.",
+    }
+
+
+def test_wrong_method_returns_405_problem_json_with_allow_header(client: TestClient):
+    response = client.post("/healthz")
+
+    assert response.status_code == 405
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert "GET" in response.headers["allow"]
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Method Not Allowed",
+        "status": 405,
+        "detail": "Método não permitido para este recurso.",
+    }
+
+
+def test_http_exception_with_string_detail_keeps_detail_and_headers(client: TestClient):
+    response = client.get("/_test/http-string-detail")
+
+    assert response.status_code == 401
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert response.headers["www-authenticate"] == "Bearer"
+    body = response.json()
+    assert body["title"] == "Unauthorized"
+    assert body["detail"] == "Chave de API inválida."
+
+
+def test_http_exception_with_non_string_detail_falls_back_to_status_phrase(client: TestClient):
+    response = client.get("/_test/http-structured-detail")
+
+    assert response.status_code == 400
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert response.json()["detail"] == "Bad Request"
