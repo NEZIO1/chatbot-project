@@ -44,7 +44,7 @@ Não existe uma segunda cor de destaque. O trecho do diário citado (painel late
 - Citações `[n]`: viram um botão/pill pequeno (cor do acento) assim que o evento `citation` correspondente chega. Clicar abre o painel lateral (`Sheet` do shadcn/ui, lado direito) com o trecho, cidade, data e link para o PDF oficial (abre em nova aba, `rel="noopener noreferrer"`).
 - Feedback (👍/👎, ícones `lucide-react`) discreto, abaixo de cada resposta do assistente.
 - Estado vazio (antes da primeira pergunta): um cabeçalho curto + 2-3 chips clicáveis com perguntas de exemplo (as mesmas da spec principal, seção 1), para o visitante não precisar pensar o que perguntar.
-- Responsivo a partir de 360px (celular); painel de citação vira tela cheia ou some em telas estreitas, conforme o `frontend/CLAUDE.md` já prevê.
+- Responsivo a partir de 360px (celular); painel de citação vira tela cheia em telas estreitas — continua abrindo sempre, nunca some (regra do `frontend/CLAUDE.md`: toda citação abre o trecho).
 
 ## Onde fica o id da conversa
 
@@ -53,4 +53,4 @@ Na **URL** (ex: `/c/[id]`), não em `sessionStorage`. Motivos:
 - Como não existe endpoint que liste conversas (`frontend/CLAUDE.md`, seção "Conversas e cidades"), o id já funciona como um link secreto — a URL é o lugar natural pra isso.
 - Mais simples de implementar com rotas dinâmicas do próprio Next (`app/c/[id]/page.tsx`), sem precisar sincronizar estado de `sessionStorage` com navegação.
 
-Abrir a tela sem um id na URL cria uma conversa nova (`POST /api/conversas`) e redireciona para `/c/{id}`.
+A conversa só é criada na primeira pergunta, não ao abrir a página: `/` mostra o estado vazio com as perguntas de exemplo; no primeiro envio, a tela faz `POST /api/conversas`, redireciona para `/c/{id}` e manda a pergunta. Criar ao abrir gastaria o limite de 10 conversas novas por minuto (compartilhado por todos os visitantes, mesma chave `web`) com qualquer visita, inclusive robô de busca, e deixaria conversa vazia no banco.
