@@ -38,7 +38,8 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   display_name                       = "GitHub"
 
   # Tokens from any other repository are rejected before they reach an IAM binding.
-  attribute_condition = "assertion.repository == '${var.github_repository}'"
+  # The numeric id is checked too: a deleted repo name could be recreated by someone else.
+  attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.repository_id == '${var.github_repository_id}'"
 
   attribute_mapping = {
     "google.subject"       = "assertion.sub"

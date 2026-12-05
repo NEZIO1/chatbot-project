@@ -43,3 +43,13 @@ variable "github_repository" {
     error_message = "github_repository must be in owner/repo format, for example octocat/hello-world."
   }
 }
+
+variable "github_repository_id" {
+  description = "Numeric id of the GitHub repository (gh api repos/<owner>/<repo> --jq .id). Pins the identity to this exact repository."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repository_id))
+    error_message = "github_repository_id must be the numeric repository id."
+  }
+}

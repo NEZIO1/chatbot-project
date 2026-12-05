@@ -4,4 +4,5 @@ billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
 project_id         = "your-unique-project-id"
 region             = "us-central1"
 budget_amount_brl  = 200
-github_repository  = "NEZIO1/chatbot-project"
+github_repository    = "NEZIO1/chatbot-project"
+github_repository_id = "1484997966"

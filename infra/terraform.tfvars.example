@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (ignored by git) and fill in the real values.
+project_id = "<your-gcp-project-id>"
+region     = "us-central1"
+
+# Bootstrap output planner_service_account.
+github_planner_service_account = "github-planner@<your-gcp-project-id>.iam.gserviceaccount.com"
+
+# Optional overrides:
+# sql_tier = "db-f1-micro"
