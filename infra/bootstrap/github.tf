@@ -9,9 +9,30 @@ locals {
   deploy_ref = "refs/heads/master"
 
   # Roles the deployer needs to run `terraform apply` on the base layer (infra/).
+  #
+  # The database VM (infra/db.tf, network.tf, backups.tf) needs four roles. Compute
+  # Engine splits its permissions on purpose, so no single narrow role covers it:
+  #   compute.instanceAdmin.v1  the VM and its disks (create, attach, delete, metadata).
+  #                             Its docs: full control of instances, disks and images,
+  #                             read-only on networking.
+  #   compute.networkAdmin      the VPC, the subnet and the reserved internal address.
+  #                             Read-only on firewall rules by design.
+  #   compute.securityAdmin     the firewall rules, which networkAdmin cannot write.
+  #   storage.admin             creating the backup bucket (storage.buckets.create is only
+  #                             in this predefined role) and setting its IAM. It is
+  #                             project-wide, which is wider than needed, but the deployer
+  #                             already holds projectIamAdmin and can grant itself any
+  #                             role, so a narrower role would not change what a hijacked
+  #                             master branch can do (see "Proteção da master" in the README).
+  # Not used because they are broader: compute.admin (adds images, snapshots, licenses)
+  # and compute.networkUser (not needed by the deployer, Cloud Run's service agent has it).
+  # https://docs.cloud.google.com/compute/docs/access/iam
   deployer_project_roles = toset([
     "roles/run.admin",
-    "roles/cloudsql.admin",
+    "roles/compute.instanceAdmin.v1",
+    "roles/compute.networkAdmin",
+    "roles/compute.securityAdmin",
+    "roles/storage.admin",
     "roles/secretmanager.admin",
     "roles/artifactregistry.admin",
     "roles/cloudscheduler.admin",

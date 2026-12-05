@@ -14,7 +14,7 @@ Next.js (BFF)  --Bearer-->  FastAPI + agente  -->  Postgres + pgvector
                                Cloud Run Job diário ---+
 ```
 
-Tudo roda no Google Cloud: Cloud Run, Cloud SQL e Vertex AI.
+Tudo roda no Google Cloud: Cloud Run, Postgres numa VM da cota grátis (Compute Engine) e Vertex AI.
 
 ## Estrutura
 

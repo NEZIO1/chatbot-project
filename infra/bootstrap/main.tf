@@ -21,7 +21,10 @@ locals {
 # auto_create_network keeps its default: setting it to false makes the provider enable the
 # Compute Engine API just to delete the default network, and that API is outside the allowed
 # list. This bootstrap never enables Compute, and GCP creates the default network only when
-# that API is first enabled in a project.
+# that API is first enabled in a project. infra/ does enable it now (the database VM), so the
+# default network appears at that first apply, with its permissive default-allow-ssh and
+# default-allow-rdp rules. Nothing runs on it (the VM uses the "chatbot" VPC), so it is
+# harmless, and it can be deleted by hand if wanted (see infra/DB.md).
 # deletion_policy PREVENT makes `terraform destroy` refuse to delete the project.
 resource "google_project" "main" {
   name            = var.project_id

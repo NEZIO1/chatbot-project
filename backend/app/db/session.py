@@ -12,7 +12,7 @@ def make_engine(settings: Settings) -> Engine:
         settings.database_url,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
-        # Drops connections that went stale (e.g. Cloud SQL restarts) instead of failing.
+        # Drops connections that went stale (e.g. the database VM restarts) instead of failing.
         pool_pre_ping=True,
     )
 

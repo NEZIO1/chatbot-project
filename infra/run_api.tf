@@ -5,9 +5,9 @@ resource "google_cloud_run_v2_service" "api" {
   location = var.region
   ingress  = "INGRESS_TRAFFIC_ALL"
 
-  # The service is stateless and rebuilt on every merge; the data lives in Cloud SQL,
-  # which has its own protection. With the provider default (true), any destroy or
-  # recreate of the service would be blocked for no benefit.
+  # The service is stateless and rebuilt on every merge; the data lives on the database
+  # VM's own disk (db.tf), which has its own protection. With the provider default
+  # (true), any destroy or recreate of the service would be blocked for no benefit.
   deletion_protection = false
 
   template {
@@ -18,13 +18,18 @@ resource "google_cloud_run_v2_service" "api" {
       max_instance_count = 2 # also caps the number of database connections
     }
 
-    # Native Cloud SQL connector: Cloud Run mounts the instance's unix socket under
-    # /cloudsql/<connection_name>, so no VPC and no public database access are needed.
-    # It matches the host=/cloudsql/... part of the database-url secret.
-    volumes {
-      name = "cloudsql"
-      cloud_sql_instance {
-        instances = [google_sql_database_instance.main.connection_name]
+    # Direct VPC egress: each instance gets an IP from the chatbot subnet and reaches
+    # the database VM at its internal address (the host in the database-url secret).
+    # No Serverless VPC Access connector, which would bill as always-on VMs.
+    # PRIVATE_RANGES_ONLY: only traffic to private addresses enters the VPC. Vertex AI,
+    # Secret Manager and the Querido Diario API stay on Cloud Run's normal internet
+    # path, so no Cloud NAT (billed) is needed.
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+
+      network_interfaces {
+        network    = google_compute_network.chatbot.name
+        subnetwork = google_compute_subnetwork.chatbot.name
       }
     }
 
@@ -45,11 +50,6 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
-      volume_mounts {
-        name       = "cloudsql"
-        mount_path = "/cloudsql"
-      }
-
       resources {
         limits = {
           cpu    = "1"
@@ -67,7 +67,6 @@ resource "google_cloud_run_v2_service" "api" {
   # account cannot read it, so those must be applied first.
   depends_on = [
     google_project_service.apis,
-    google_project_iam_member.backend_cloudsql_client,
     google_secret_manager_secret_iam_member.backend_database_url,
     google_secret_manager_secret_version.database_url,
   ]

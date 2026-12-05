@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily pg_dump of the chatbot database to Cloud Storage
+Requires=docker.service
+After=docker.service chatbot-postgres.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/chatbot-db/config.env
+TimeoutStartSec=3600
+ExecStart=/bin/bash /etc/chatbot-db/backup.sh

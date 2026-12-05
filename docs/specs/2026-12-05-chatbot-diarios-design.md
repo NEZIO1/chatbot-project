@@ -49,7 +49,7 @@ Recorte do MVP: Contagem e Betim, diários publicados a partir de 2026-09-01, co
                                    \-> filtro de palavras-chave -> LLM extrai licitação
         |
         v
- Cloud SQL Postgres + pgvector
+ Postgres + pgvector (VM e2-micro, sem IP externo)
    diarios | chunks | licitacoes | conversas | mensagens | api_clients
         ^
         |
@@ -247,13 +247,17 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Recurso | Quantidade | Uso |
 |---|---|---|
 | Projeto dedicado | 1 | isola custo e permissões |
-| Cloud SQL Postgres, menor instância, com pgvector | 1 | banco e busca vetorial. Único custo fixo |
+| VM Compute Engine `e2-micro` (Container-Optimized OS) com Postgres 16 + pgvector em container | 1 | banco e busca vetorial. Dentro da cota grátis do Google, custo próximo de zero. Sem IP externo |
+| Discos persistentes `pd-standard` | 2 | boot de 10 GB (descartável) e dados de 20 GB (`prevent_destroy`). Os 30 GB somados são o limite grátis |
+| VPC `chatbot`, 1 sub-rede, 2 regras de firewall, 1 endereço interno reservado | 1 | o banco fica fora da internet. Porta 5432 só da sub-rede (Cloud Run) e do IAP, porta 22 só do IAP |
+| Bucket no Cloud Storage, backups do banco | 1 | `pg_dump` diário da VM, retenção de 14 dias, dentro dos 5 GB grátis |
+| Artifact Registry, repositório remoto do Docker Hub | 1 | cache da imagem `pgvector/pgvector`, para a VM puxar a imagem sem IP externo |
 | Cloud Run, serviço `api` | 1 | FastAPI e agente |
 | Cloud Run, serviço `web` | 1 | Next.js com BFF |
 | Cloud Run, jobs `ingest` e `migrate` | 2 | ingestão diária e migrações do banco a cada deploy |
 | Cloud Scheduler | 1 gatilho | dispara o job |
-| Secret Manager | 2 segredos | URL do banco com a senha (`database-url`) e chave `web` do BFF (`api-key-web`). Um terceiro só se o modelo escolhido exigir chave própria |
-| Service accounts | 2 | `backend` (Cloud SQL, Vertex, segredos) e `web` (só o segredo da chave) |
+| Secret Manager | 3 segredos | URL do banco com a senha (`database-url`), a senha pura que a VM lê no boot (`db-password`) e chave `web` do BFF (`api-key-web`). Um quarto só se o modelo escolhido exigir chave própria |
+| Service accounts | 3 | `backend` (Vertex, segredos), `web` (só o segredo da chave) e `db` (a VM do banco: lê `db-password`, grava backups, puxa a imagem) |
 | Alerta de orçamento | 1 | avisos em 50%, 90% e 100% do orçamento mensal |
 | Artifact Registry | 1 repositório | imagens Docker da `api` e do `web` |
 | Bucket no Cloud Storage | 1 | estado remoto do Terraform, com versionamento e acesso público bloqueado |
@@ -262,16 +266,27 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Mapeamento de domínio do Cloud Run | 2 | `chatbot.hml.vhmac.com` (web) e `api.chatbot.hml.vhmac.com` (api) |
 | Registros DNS na Hostinger | 2 CNAME | apontam os subdomínios para o Google (a verificação do domínio é manual, ver "Domínio") |
 
-O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
+O Cloud Run se conecta ao banco pela VPC, com Direct VPC egress: cada instância pega um IP da sub-rede e fala com o IP interno fixo da VM. Só o tráfego para endereços privados entra na VPC (`PRIVATE_RANGES_ONLY`), então Vertex AI e a API do Querido Diário seguem pelo caminho normal e não existe Cloud NAT. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
+
+### Banco
+
+Postgres em VM, e não Cloud SQL, por custo. O Cloud SQL `db-f1-micro` custa cerca de US$ 9,40 por mês, parado ou não (US$ 0,0105 por hora mais US$ 0,17 por GB-mês de SSD, pelo catálogo oficial de preços). A cota grátis do Google cobre uma VM `e2-micro` não preemptível por mês em `us-west1`, `us-central1` ou `us-east1` e 30 GB-mês de disco `pd-standard`.
+
+- Fica dentro da cota: `e2-micro`, discos `pd-standard` somando 30 GB, nenhum snapshot, nenhuma VM extra. A VM não tem IP externo, por segurança: banco sem endereço público não pode ser atacado pela internet. Ela acessa as APIs do Google pelo Private Google Access e puxa a imagem de um repositório remoto do Artifact Registry. A variável `db_external_ip` liga um IP como plano B, se esse caminho falhar. O custo seria zero: pelo Cloud Billing Catalog, as primeiras 744 horas de IP por mês, por conta de billing, são grátis.
+- Container `pgvector/pgvector` com tag fixa, iniciado por `cloud-init` e `systemd` (o agente de containers do COS está obsoleto). Subir de versão é um PR que muda a tag, e o deploy recria a VM. Os dados ficam no disco separado e sobrevivem.
+- A senha vem do Secret Manager no boot, pelo token do servidor de metadados. Nunca passa pelos metadados da instância, que o planner do CI consegue ler.
+- Backup diário por `pg_dump` para um bucket, com 14 dias de retenção. A service account da VM só cria objetos, então uma VM comprometida não apaga os backups.
+- Administração (criar chave de API, `psql`) pelo notebook, por um túnel IAP, sem abrir o banco para a internet e sem imprimir a chave no Cloud Logging.
+- Não existe mais backup, patch nem rede gerenciados. O que isso exige está em `infra/DB.md`.
 
 ### Terraform
 
 Toda a infra é declarada em Terraform, em `infra/`. Nenhum recurso é criado pelo console ou por `gcloud` solto, para que o projeto inteiro possa ser recriado do zero e cada mudança de infra passe por PR.
 
 - `infra/bootstrap/`: projeto, vínculo com o billing, bucket do estado, alerta de orçamento e as identidades do GitHub Actions. Roda uma vez, com estado local, que depois é migrado para o bucket que ele mesmo criou (prefixo `bootstrap`).
-- `infra/`: o resto (APIs, Artifact Registry, service accounts, segredos, Cloud SQL, Cloud Run, Scheduler), com estado remoto no bucket (prefixo `infra`). É a camada que o CI aplica.
+- `infra/`: o resto (APIs, rede, VM do banco, bucket de backup, Artifact Registry, service accounts, segredos, Cloud Run, Scheduler), com estado remoto no bucket (prefixo `infra`). É a camada que o CI aplica.
 - `infra/dominio/`: registros DNS na Hostinger (provider `hostinger/hostinger`) e mapeamentos de domínio do Cloud Run. Aplicada só localmente por @euvhmac, porque o token da Hostinger controla o domínio inteiro, inclusive o e-mail, e não pode virar segredo de um repositório de outra pessoa. Esses registros quase nunca mudam.
-- Arquivos planos por assunto (`sql.tf`, `run.tf`, `iam.tf`...), sem módulos próprios. Com um ambiente só, módulo é abstração sem uso.
+- Arquivos planos por assunto (`db.tf`, `run_api.tf`, `iam.tf`...), sem módulos próprios. Com um ambiente só, módulo é abstração sem uso.
 - A senha do banco é gerada pelo Terraform (`random_password`) e gravada no Secret Manager. Ela também fica no estado, que por isso mora num bucket privado e versionado. As API keys não passam pelo Terraform: o Terraform cria o segredo vazio e o valor é gravado depois, pelo comando de criação de chave.
 - `infra/bootstrap/` e `infra/dominio/` são aplicadas por @euvhmac na máquina dele, sempre depois de um `plan` revisado. `infra/` é aplicada pelo CI no merge.
 
@@ -300,9 +315,9 @@ merge na master: build das imagens (tag = SHA do commit) -> push no Artifact Reg
 - Domínio `vhmac.com`, com DNS na Hostinger. O Terraform cria um CNAME por subdomínio apontando para o Google.
 - A verificação de propriedade no Google Search Console é feita à mão, de preferência por CNAME. O provider da Hostinger, ao remover um registro, apaga todos os registros de mesmo nome e tipo e recria os outros numa segunda chamada. Um TXT gerenciado na raiz poria nesse caminho o SPF do e-mail do domínio.
 
-Ordem de criação: bootstrap, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, entra quando a ingestão estiver pronta para rodar. O domínio entra depois que os serviços do Cloud Run existirem.
+Ordem de criação: bootstrap, APIs e orçamento primeiro, porque não custam nada. A VM do banco também cabe na cota grátis, então não espera a ingestão: nasce junto com o resto de `infra/`, no primeiro `apply`, e o Postgres leva de 1 a 3 minutos para responder. O domínio entra depois que os serviços do Cloud Run existirem.
 
-Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, Redis, Pub/Sub e ambiente de produção.
+Não fazem parte do MVP: load balancer, Cloud NAT, conector Serverless VPC Access, Cloud Armor, GKE, Redis, Pub/Sub e ambiente de produção. A VPC entrou só para isolar o banco (decisão na seção 12) e não tem nenhum desses itens.
 
 ## 12. Decisões
 
@@ -320,4 +335,9 @@ Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, Redis, Pub/Sub e 
 | Workload Identity Federation com duas identidades | sem chave JSON para vazar, e PR não revisado não altera a nuvem |
 | `us-central1` | tem mapeamento de domínio gratuito no Cloud Run e boa oferta de modelos no Vertex |
 | Mapeamento de domínio do Cloud Run em vez de load balancer | gratuito. O load balancer tem custo fixo mensal |
+| VM `e2-micro` com Postgres em vez de Cloud SQL | custo próximo de US$ 0, contra cerca de US$ 9,40 por mês do Cloud SQL `db-f1-micro`, que cobra mesmo parado. Contrapartida aceita: backup, atualização do sistema e rede passam a ser nossos (`infra/DB.md`) |
+| Banco sem IP externo, imagem por repositório remoto do Artifact Registry | não existe endereço público para atacar. O custo é zero com ou sem IP: o Cloud Billing Catalog não cobra as primeiras 744 horas de IP por mês, por conta de billing |
+| Direct VPC egress em vez do conector Serverless VPC Access | o conector cobra como VMs ligadas o mês inteiro. O Direct VPC egress não tem recurso próprio para cobrar |
+| Disco de dados separado do disco de boot | a VM pode ser recriada (sistema novo, `cloud-init` novo) sem perder dados |
+| Túnel IAP para administrar o banco | criar chave de API e rodar `psql` no notebook, sem abrir a porta 5432 para a internet e sem imprimir a chave no Cloud Logging, como faria um job do Cloud Run |
 | DNS da Hostinger aplicado só localmente | o token controla o domínio inteiro e não deve ficar num repositório de terceiros |
