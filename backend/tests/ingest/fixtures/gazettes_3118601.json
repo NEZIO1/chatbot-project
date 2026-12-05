@@ -1,0 +1,29 @@
+{
+  "total_gazettes": 2,
+  "gazettes": [
+    {
+      "territory_id": "3118601",
+      "date": "2026-11-25",
+      "scraped_at": "2026-11-26T03:21:57.675457",
+      "url": "https://data.queridodiario.ok.org.br/3118601/2026-11-25/271856e769bc516b6772f5184383c55dbe0a9609.pdf",
+      "territory_name": "Contagem",
+      "state_code": "MG",
+      "excerpts": [],
+      "edition": "6418",
+      "is_extra_edition": false,
+      "txt_url": "https://data.queridodiario.ok.org.br/3118601/2026-11-25/271856e769bc516b6772f5184383c55dbe0a9609.txt"
+    },
+    {
+      "territory_id": "3118601",
+      "date": "2026-11-26",
+      "scraped_at": "2026-12-02T19:55:01.470991",
+      "url": "https://data.queridodiario.ok.org.br/3118601/2026-11-26/9dc5f33946be745c39c525fb59d0ed5625e4816c.pdf",
+      "territory_name": "Contagem",
+      "state_code": "MG",
+      "excerpts": [],
+      "edition": "6419",
+      "is_extra_edition": false,
+      "txt_url": "https://data.queridodiario.ok.org.br/3118601/2026-11-26/9dc5f33946be745c39c525fb59d0ed5625e4816c.txt"
+    }
+  ]
+}

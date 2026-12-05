@@ -1,0 +1,29 @@
+{
+  "total_gazettes": 2,
+  "gazettes": [
+    {
+      "territory_id": "3106705",
+      "date": "2026-11-25",
+      "scraped_at": "2026-11-26T03:16:29.776954",
+      "url": "https://data.queridodiario.ok.org.br/3106705/2026-11-25/c21ef2ffbdde017d5313bf82f4ff3466a5e22d63.pdf",
+      "territory_name": "Betim",
+      "state_code": "MG",
+      "excerpts": [],
+      "edition": "3538",
+      "is_extra_edition": false,
+      "txt_url": "https://data.queridodiario.ok.org.br/3106705/2026-11-25/c21ef2ffbdde017d5313bf82f4ff3466a5e22d63.txt"
+    },
+    {
+      "territory_id": "3106705",
+      "date": "2026-11-26",
+      "scraped_at": "2026-11-27T01:49:52.921136",
+      "url": "https://data.queridodiario.ok.org.br/3106705/2026-11-26/31b0d61840fe2e73140949bc866496878c843651.pdf",
+      "territory_name": "Betim",
+      "state_code": "MG",
+      "excerpts": [],
+      "edition": "3539",
+      "is_extra_edition": false,
+      "txt_url": "https://data.queridodiario.ok.org.br/3106705/2026-11-26/31b0d61840fe2e73140949bc866496878c843651.txt"
+    }
+  ]
+}
