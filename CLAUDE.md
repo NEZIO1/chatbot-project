@@ -89,9 +89,10 @@ npm install
 npm run dev
 npm test
 npm run lint
+npm run gen:api   # regenerate lib/api-types.ts from the contract
 
-# contract mock for frontend work (from repo root)
+# contract mock for frontend work (from repo root), on http://127.0.0.1:4010
 npx @stoplight/prism-cli mock contracts/openapi.yaml
 ```
 
-Enquanto o plano não executar a tarefa de troca de stack, `backend/` e `frontend/` ainda têm o esqueleto inicial (Express e Vite). Os comandos acima valem depois dessa troca.
+O backend já está em FastAPI. O `frontend/` continua com o esqueleto Vite até a tarefa F1, e os comandos de front acima valem depois dela. Como subir a API local para o front está no `frontend/CLAUDE.md`, seção "Desenvolvimento local".
