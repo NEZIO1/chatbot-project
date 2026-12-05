@@ -6,10 +6,10 @@ from pydantic import ValidationError
 from app.config import Settings, get_settings
 
 
-def test_settings_defaults():
+def test_settings_defaults(test_database_url: str):
     settings = Settings(_env_file=None)
 
-    assert settings.database_url == "postgresql+psycopg://test:test@localhost:5432/test"
+    assert settings.database_url == test_database_url
     assert settings.querido_diario_base_url == "https://api.queridodiario.org.br"
     assert settings.cidades_ibge == ["3118601", "3106705"]
     assert settings.ingest_desde == date(2026, 9, 1)
