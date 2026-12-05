@@ -1,4 +1,5 @@
 import logging
+import re
 from importlib.metadata import entry_points
 from typing import Annotated
 
@@ -16,6 +17,15 @@ from app.db.session import get_session
 from app.main import create_app
 
 runner = CliRunner()
+
+# Typer forces a color terminal when GITHUB_ACTIONS (or FORCE_COLOR) is set, so in CI the help
+# text comes with ANSI escape codes that split option names like `--dev`. Strip them before
+# looking for text in help output.
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def plain(text: str) -> str:
+    return _ANSI.sub("", text)
 
 
 @pytest.fixture(autouse=True)
@@ -146,8 +156,8 @@ def test_help_lists_both_commands():
     result = runner.invoke(cli_app, ["--help"])
 
     assert result.exit_code == 0
-    assert "criar-chave" in result.stdout
-    assert "revogar-chave" in result.stdout
+    assert "criar-chave" in plain(result.stdout)
+    assert "revogar-chave" in plain(result.stdout)
 
 
 def test_cli_hides_local_variables_in_tracebacks():
@@ -169,19 +179,19 @@ def test_ingest_commands_are_registered_in_the_root_app():
     backfill_help = runner.invoke(cli_app, ["ingest", "backfill", "--help"])
 
     assert root.exit_code == 0
-    assert "ingest" in root.output
+    assert "ingest" in plain(root.output)
     assert run_help.exit_code == 0, run_help.output
-    assert "--dev" in run_help.output
+    assert "--dev" in plain(run_help.output)
     assert backfill_help.exit_code == 0, backfill_help.output
-    assert "--desde" in backfill_help.output
-    assert "--dev" in backfill_help.output
+    assert "--desde" in plain(backfill_help.output)
+    assert "--dev" in plain(backfill_help.output)
 
 
 def test_ingest_without_arguments_lists_its_commands():
     result = runner.invoke(cli_app, ["ingest"])
 
-    assert "run" in result.output
-    assert "backfill" in result.output
+    assert "run" in plain(result.output)
+    assert "backfill" in plain(result.output)
 
 
 def test_cli_output_never_reaches_the_logs(caplog: pytest.LogCaptureFixture):
