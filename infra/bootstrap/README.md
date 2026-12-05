@@ -3,11 +3,12 @@
 Esta pasta cria a base que o resto da infra precisa para existir:
 
 - o projeto GCP, já vinculado à conta de billing;
-- as quatro APIs que o próprio bootstrap usa (Cloud Resource Manager, Service Usage, Cloud Billing Budget e Cloud Storage);
+- as sete APIs que o próprio bootstrap usa: Cloud Resource Manager, Service Usage, Cloud Billing, Cloud Billing Budget, Cloud Storage, IAM, IAM Credentials e Security Token Service;
 - o bucket `<project_id>-tfstate`, privado e versionado, que guarda o estado remoto do Terraform;
-- o alerta de orçamento mensal em BRL, com avisos em 50%, 90% e 100%, restrito a este projeto.
+- o alerta de orçamento mensal em BRL, com avisos em 50%, 90% e 100%, restrito a este projeto;
+- a autenticação do GitHub Actions: um Workload Identity Pool, o provedor OIDC do GitHub e duas service accounts, `github-planner` e `github-deployer`.
 
-Ela roda uma vez. O resto da infra fica em `infra/` e usa o bucket criado aqui.
+Ela roda uma vez, na máquina do dono. O resto da infra fica em `infra/` e usa o bucket criado aqui. A autenticação do CI mora nesta camada porque o CI não consegue criar a própria identidade.
 
 ## Por que o bootstrap tem estado local no começo
 
@@ -29,6 +30,7 @@ O bucket do estado é criado pelo Terraform, mas o Terraform precisa de um lugar
 | `project_id` | nenhum | ID único do projeto. Também é o prefixo do bucket |
 | `region` | nenhum | região do bucket. A mesma do modelo escolhido no Vertex AI (seção 8 da spec) |
 | `budget_amount_brl` | `200` | orçamento mensal, em reais inteiros |
+| `github_repository` | nenhum | repositório que pode se autenticar pelo GitHub Actions, no formato `dono/repo` |
 
 Os valores reais ficam em `terraform.tfvars`, que o git ignora. Copie o exemplo e preencha:
 
@@ -56,7 +58,7 @@ terraform plan
 terraform apply
 ```
 
-O `plan` mostra o que será criado: o projeto, as quatro APIs, o bucket e o orçamento. Leia antes de aprovar o `apply`.
+O `plan` mostra o que será criado: o projeto, as sete APIs, o bucket, o orçamento, o pool e o provedor de identidade, as duas service accounts e os papéis delas. Leia antes de aprovar o `apply`.
 
 Duas coisas que podem acontecer na primeira execução:
 
@@ -67,7 +69,7 @@ Ao final, `terraform output` mostra `project_id` e `tfstate_bucket`.
 
 ### 2. Migrar o estado para o bucket
 
-Crie o arquivo `backend.tf` nesta pasta. O bloco é parcial de propósito: o nome do bucket entra na linha de comando, então nenhum valor real vai para o git.
+Crie o arquivo `backend.tf` nesta pasta. O bloco é parcial de propósito: o nome do bucket entra na linha de comando, então nenhum valor real vai para o git. O prefixo `bootstrap` separa o estado desta camada do estado da base (`infra/`), que usa o prefixo `infra` no mesmo bucket.
 
 ```hcl
 terraform {
@@ -95,13 +97,52 @@ Confira que o estado agora lê do bucket:
 terraform state list
 ```
 
-A saída deve listar o projeto, as APIs, o bucket e o orçamento. Só então apague os arquivos locais, que ficaram para trás:
+A saída deve listar o projeto, as APIs, o bucket, o orçamento, o pool, o provedor e as service accounts. Só então apague os arquivos locais, que ficaram para trás:
 
 ```bash
 rm terraform.tfstate terraform.tfstate.backup
 ```
 
 O estado tem informação da infra e, nas outras camadas, a senha do banco. Deixar uma cópia solta na máquina derrota o propósito do bucket privado.
+
+## Autenticação do GitHub Actions
+
+O CI não guarda chave JSON. Cada job do GitHub Actions recebe um token OIDC de curta duração, e o Google troca esse token pelas credenciais de uma service account (Workload Identity Federation). O provedor só aceita tokens do repositório informado em `github_repository`. Tokens de qualquer outro repositório são recusados antes de chegar a uma permissão.
+
+Depois do `apply`, três saídas alimentam o workflow. Nenhuma é segredo, então podem ir como variáveis do repositório no GitHub:
+
+```bash
+terraform output workload_identity_provider
+terraform output planner_service_account
+terraform output deployer_service_account
+```
+
+### Por que duas identidades
+
+Código de pull request é código não revisado. Se ele rodasse com poder de escrita, qualquer PR poderia alterar a nuvem. Por isso são duas service accounts:
+
+| Identidade | Quem pode usar | O que pode fazer |
+|---|---|---|
+| `github-planner` | qualquer ref do repositório (usada em pull requests) | ler o projeto (`roles/viewer`) e ler o estado (`roles/storage.objectViewer` no bucket). Não escreve em nada |
+| `github-deployer` | só a branch `master` | rodar o `apply` da camada base (Cloud Run, Cloud SQL, Secret Manager, Artifact Registry, Cloud Scheduler, service accounts, IAM do projeto e Service Usage) e escrever no estado (`roles/storage.objectAdmin` no bucket) |
+
+A separação vale porque a permissão de personificar o `github-deployer` exige que o token venha de `refs/heads/master` do repositório. O provedor expõe um atributo `repo_ref` (repositório mais ref) justamente para uma única regra dizer "este repositório, esta branch".
+
+### Proteção da `master` é requisito de segurança
+
+O `github-deployer` tem `roles/resourcemanager.projectIamAdmin` e `roles/iam.serviceAccountAdmin`. Na prática, quem controla a `master` controla o projeto inteiro. Então a proteção da branch faz parte do desenho de segurança, não é só boa prática:
+
+- exigir pull request com aprovação do outro dono antes do merge;
+- bloquear push direto e `--force` na `master`;
+- aplicar a regra também aos administradores do repositório.
+
+Sem isso, qualquer commit na `master` roda com poder de dono.
+
+### O planner lê o estado, e o estado tem segredos
+
+Para rodar `terraform plan`, o planner precisa ler o estado, e o estado guarda valores secretos, como a senha do banco gerada pelo Terraform. Portanto o planner consegue ler esses valores. Na prática, quem consegue abrir um PR a partir de uma branch do próprio repositório pode editar o workflow e ler o estado com a identidade do planner. Para um repositório de uma dupla, com os dois donos de confiança, esse risco é aceito. Se o repositório passar a ter outros colaboradores com acesso de escrita, essa decisão precisa ser revista.
+
+O planner não tem permissão de escrita no bucket, então o `plan` em CI precisa de `-lock=false`. Sem isso, o Terraform tenta criar o arquivo de lock no bucket e falha com permissão negada.
 
 ## Proteções contra destruição
 

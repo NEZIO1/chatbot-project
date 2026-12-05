@@ -33,3 +33,13 @@ variable "budget_amount_brl" {
     error_message = "budget_amount_brl must be a positive whole number."
   }
 }
+
+variable "github_repository" {
+  description = "GitHub repository allowed to authenticate from Actions, in owner/repo format."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must be in owner/repo format, for example octocat/hello-world."
+  }
+}

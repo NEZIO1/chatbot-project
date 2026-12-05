@@ -1,0 +1,113 @@
+# GitHub Actions authentication through Workload Identity Federation.
+# CI never holds a long-lived key: GitHub issues a short-lived OIDC token per job, and
+# Google exchanges it for credentials of one of the two service accounts below.
+# Two identities on purpose: pull requests can only plan (read), and only the master
+# branch can apply (write). The split is enforced by the principalSet bindings.
+
+locals {
+  # Branch allowed to impersonate the deployer. Pair it with branch protection on GitHub.
+  deploy_ref = "refs/heads/master"
+
+  # Roles the deployer needs to run `terraform apply` on the base layer (infra/).
+  deployer_project_roles = toset([
+    "roles/run.admin",
+    "roles/cloudsql.admin",
+    "roles/secretmanager.admin",
+    "roles/artifactregistry.admin",
+    "roles/cloudscheduler.admin",
+    "roles/iam.serviceAccountAdmin",
+    "roles/iam.serviceAccountUser",
+    "roles/resourcemanager.projectIamAdmin",
+    "roles/serviceusage.serviceUsageAdmin",
+  ])
+}
+
+resource "google_iam_workload_identity_pool" "github" {
+  project                   = google_project.main.project_id
+  workload_identity_pool_id = "github"
+  display_name              = "GitHub Actions"
+  description               = "Identities issued by GitHub Actions OIDC tokens."
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+resource "google_iam_workload_identity_pool_provider" "github" {
+  project                            = google_project.main.project_id
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github"
+  display_name                       = "GitHub"
+
+  # Tokens from any other repository are rejected before they reach an IAM binding.
+  attribute_condition = "assertion.repository == '${var.github_repository}'"
+
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.repository" = "assertion.repository"
+    "attribute.ref"        = "assertion.ref"
+    "attribute.event_name" = "assertion.event_name"
+    # One attribute for repository plus ref, so a single binding can say "this repo, this branch".
+    "attribute.repo_ref" = "assertion.repository + '@' + assertion.ref"
+  }
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+
+# Planner: runs on pull requests (any ref). Read-only.
+resource "google_service_account" "planner" {
+  project      = google_project.main.project_id
+  account_id   = "github-planner"
+  display_name = "GitHub Actions planner (read-only)"
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+resource "google_project_iam_member" "planner_viewer" {
+  project = google_project.main.project_id
+  role    = "roles/viewer"
+  member  = "serviceAccount:${google_service_account.planner.email}"
+}
+
+# Reading state is needed to plan. The state holds secret values (database password),
+# so the planner can read them. Acceptable for a single-team repository.
+resource "google_storage_bucket_iam_member" "planner_state_reader" {
+  bucket = google_storage_bucket.tfstate.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.planner.email}"
+}
+
+resource "google_service_account_iam_member" "planner_impersonation" {
+  service_account_id = google_service_account.planner.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
+}
+
+# Deployer: runs terraform apply. Reachable only from the master branch.
+resource "google_service_account" "deployer" {
+  project      = google_project.main.project_id
+  account_id   = "github-deployer"
+  display_name = "GitHub Actions deployer (apply, master only)"
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+resource "google_project_iam_member" "deployer" {
+  for_each = local.deployer_project_roles
+
+  project = google_project.main.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+resource "google_storage_bucket_iam_member" "deployer_state_admin" {
+  bucket = google_storage_bucket.tfstate.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.deployer.email}"
+}
+
+resource "google_service_account_iam_member" "deployer_impersonation" {
+  service_account_id = google_service_account.deployer.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repo_ref/${var.github_repository}@${local.deploy_ref}"
+}

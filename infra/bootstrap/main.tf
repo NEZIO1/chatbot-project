@@ -1,10 +1,16 @@
 locals {
-  # APIs the bootstrap itself needs. The base layer (infra/) enables the rest.
+  # APIs the bootstrap itself needs. Cloud Billing is used to link the project to the
+  # billing account, and IAM, IAM Credentials and Security Token Service back the
+  # GitHub Actions authentication. The base layer (infra/) enables the rest.
   bootstrap_apis = toset([
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
+    "cloudbilling.googleapis.com",
     "billingbudgets.googleapis.com",
     "storage.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "sts.googleapis.com",
   ])
 
   # Alert thresholds as a fraction of the monthly budget.
