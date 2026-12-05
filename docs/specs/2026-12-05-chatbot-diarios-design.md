@@ -137,7 +137,7 @@ A dimensão da coluna `embedding` depende do modelo de embedding escolhido (seç
    - o JSON é validado com Pydantic. Se falhar, tenta uma vez. Se falhar de novo, o chunk é registrado no log e segue sem extração;
    - campo que não aparece no texto fica nulo. O prompt proíbe estimar valor.
 
-Comandos: `ingest run` (incremental, usado pelo job) e `ingest backfill --desde AAAA-MM-DD`.
+Comandos: `ingest run` (incremental, usado pelo job) e `ingest backfill --desde AAAA-MM-DD`. Até a A1 ligar o embedder e o LLM reais, os dois só rodam com `--dev`, usando provedores falsos. Sem a flag eles se recusam a rodar, para o job agendado não gravar dado falso no banco de produção: o diário gravado é pulado pelo hash e nunca seria refeito.
 
 ## 7. Agente
 
