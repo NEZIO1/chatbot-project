@@ -52,7 +52,7 @@ Quebrar qualquer uma gera cobrança. O `infra/db.tf` tem uma `precondition` que 
 | Uma VM `e2-micro` não preemptível, em `us-west1`, `us-central1` ou `us-east1` | só essa combinação é grátis. Uma segunda `e2-micro` divide as mesmas horas | [free-cloud-features](https://docs.cloud.google.com/free/docs/free-cloud-features) |
 | Discos `pd-standard`, 30 GB no total do projeto (10 de boot + 20 de dados) | `pd-balanced` e `pd-ssd` são cobrados, e o 31º GB também | idem |
 | Nenhum snapshot nem imagem de máquina | o armazenamento deles é cobrado. O backup vai para o Cloud Storage | |
-| Sem IP externo (`db_external_ip = false`, o padrão) | IPv4 externo em VM padrão custa US$ 0,005 por hora, cerca de US$ 3,65 por mês. Só a primeira hora do mês é grátis | [network-pricing](https://cloud.google.com/vpc/network-pricing) |
+| Sem IP externo (`db_external_ip = false`, o padrão) | O motivo é segurança, não custo: banco sem endereço público não pode ser atacado pela internet. Pelo Cloud Billing Catalog (SKU "External IP Charge on a Standard VM"), as primeiras 744 horas por mês, por conta de billing, custam US$ 0, então um IP também sairia de graça. A página de preços de rede descreve a franquia de outro jeito; vale o que o faturamento aplica | Cloud Billing Catalog API, consultada em 2026-12-05 |
 | Bucket de backup em `us-central1`, `us-east1` ou `us-west1`, até 5 GB | a cota grátis do Cloud Storage vale só nessas regiões | [free-cloud-features](https://docs.cloud.google.com/free/docs/free-cloud-features) |
 
 Se algum dia você precisar do IP externo, `db_external_ip = true` faz a VM puxar a imagem direto do Docker Hub e dispensa o repositório remoto do Artifact Registry. Mostra no `plan` o custo extra que você está aceitando.

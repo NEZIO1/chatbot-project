@@ -16,8 +16,9 @@
 #     the project (boot 10 GB + data 20 GB = 30 GB). pd-balanced and pd-ssd are billed;
 #   - no snapshots and no machine images (storage billed); backups go to Cloud Storage;
 #   - non-preemptible, one VM at a time (a second e2-micro shares the same hours);
-#   - an external IPv4 address is NOT free (US$ 0.005 per hour), so the VM has none by
-#     default (var.db_external_ip).
+#   - no external IPv4 by default (var.db_external_ip). One address would also be free
+#     (744 h per account per month in the Billing Catalog), but a database with no public
+#     address is safer.
 # The precondition on the instance fails the plan if the locals below are edited out
 # of those rules.
 locals {

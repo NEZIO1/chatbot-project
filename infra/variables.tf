@@ -36,7 +36,7 @@ variable "postgres_image_tag" {
 }
 
 variable "db_external_ip" {
-  description = "Give the database VM an ephemeral external IPv4 address. Default false: the VM has no public address at all, reaches Google APIs through Private Google Access and pulls the Postgres image from an Artifact Registry remote repository. An external IPv4 on a standard VM is billed at US$ 0.005 per hour (about US$ 3.65 per month, only the first hour per month is free: https://cloud.google.com/vpc/network-pricing). Set true only to pull the image straight from Docker Hub and accept that cost."
+  description = "Give the database VM an ephemeral external IPv4 address. Default false: the VM has no public address at all, reaches Google APIs through Private Google Access and pulls the Postgres image from an Artifact Registry remote repository. Cost is not the reason: the Cloud Billing Catalog SKU \"External IP Charge on a Standard VM\" bills US$ 0 for the first 744 hours per billing account per month, then US$ 0.005 per hour, so one address is free. The reason is security: a database with no public address has nothing to attack from the internet. Set true only as a fallback if pulling through the remote repository fails."
   type        = bool
   default     = false
 }

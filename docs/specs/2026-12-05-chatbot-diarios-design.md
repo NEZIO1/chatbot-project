@@ -272,7 +272,7 @@ O Cloud Run se conecta ao banco pela VPC, com Direct VPC egress: cada instância
 
 Postgres em VM, e não Cloud SQL, por custo. O Cloud SQL `db-f1-micro` custa cerca de US$ 9,40 por mês, parado ou não (US$ 0,0105 por hora mais US$ 0,17 por GB-mês de SSD, pelo catálogo oficial de preços). A cota grátis do Google cobre uma VM `e2-micro` não preemptível por mês em `us-west1`, `us-central1` ou `us-east1` e 30 GB-mês de disco `pd-standard`.
 
-- Fica dentro da cota: `e2-micro`, discos `pd-standard` somando 30 GB, nenhum snapshot, nenhuma VM extra. Um IPv4 externo custa US$ 0,005 por hora e só a primeira hora do mês é grátis, então a VM não tem IP externo. Ela acessa as APIs do Google pelo Private Google Access e puxa a imagem de um repositório remoto do Artifact Registry. A variável `db_external_ip` existe para quem aceitar o custo.
+- Fica dentro da cota: `e2-micro`, discos `pd-standard` somando 30 GB, nenhum snapshot, nenhuma VM extra. A VM não tem IP externo, por segurança: banco sem endereço público não pode ser atacado pela internet. Ela acessa as APIs do Google pelo Private Google Access e puxa a imagem de um repositório remoto do Artifact Registry. A variável `db_external_ip` liga um IP como plano B, se esse caminho falhar. O custo seria zero: pelo Cloud Billing Catalog, as primeiras 744 horas de IP por mês, por conta de billing, são grátis.
 - Container `pgvector/pgvector` com tag fixa, iniciado por `cloud-init` e `systemd` (o agente de containers do COS está obsoleto). Subir de versão é um PR que muda a tag, e o deploy recria a VM. Os dados ficam no disco separado e sobrevivem.
 - A senha vem do Secret Manager no boot, pelo token do servidor de metadados. Nunca passa pelos metadados da instância, que o planner do CI consegue ler.
 - Backup diário por `pg_dump` para um bucket, com 14 dias de retenção. A service account da VM só cria objetos, então uma VM comprometida não apaga os backups.
@@ -336,7 +336,7 @@ Não fazem parte do MVP: load balancer, Cloud NAT, conector Serverless VPC Acces
 | `us-central1` | tem mapeamento de domínio gratuito no Cloud Run e boa oferta de modelos no Vertex |
 | Mapeamento de domínio do Cloud Run em vez de load balancer | gratuito. O load balancer tem custo fixo mensal |
 | VM `e2-micro` com Postgres em vez de Cloud SQL | custo próximo de US$ 0, contra cerca de US$ 9,40 por mês do Cloud SQL `db-f1-micro`, que cobra mesmo parado. Contrapartida aceita: backup, atualização do sistema e rede passam a ser nossos (`infra/DB.md`) |
-| Banco sem IP externo, imagem por repositório remoto do Artifact Registry | um IPv4 externo em VM padrão custa US$ 0,005 por hora (cerca de US$ 3,65 por mês), e a primeira hora do mês é a única grátis, inclusive numa `e2-micro` da cota grátis. Sem IP, o custo é zero e não existe endereço público para atacar |
+| Banco sem IP externo, imagem por repositório remoto do Artifact Registry | não existe endereço público para atacar. O custo é zero com ou sem IP: o Cloud Billing Catalog não cobra as primeiras 744 horas de IP por mês, por conta de billing |
 | Direct VPC egress em vez do conector Serverless VPC Access | o conector cobra como VMs ligadas o mês inteiro. O Direct VPC egress não tem recurso próprio para cobrar |
 | Disco de dados separado do disco de boot | a VM pode ser recriada (sistema novo, `cloud-init` novo) sem perder dados |
 | Túnel IAP para administrar o banco | criar chave de API e rodar `psql` no notebook, sem abrir a porta 5432 para a internet e sem imprimir a chave no Cloud Logging, como faria um job do Cloud Run |
