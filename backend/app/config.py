@@ -11,6 +11,12 @@ class Settings(BaseSettings):
 
     # No default on purpose: the app must fail fast if the database is not configured.
     database_url: str
+    # Small pool on purpose: Cloud SQL db-f1-micro defaults to max_connections = 25, and Postgres
+    # keeps 3 of those for superusers (docs.cloud.google.com/sql/docs/postgres/flags). Worst case
+    # is 2 Cloud Run instances plus the `migrate` and `ingest` jobs, each with a full pool:
+    # 4 * (3 + 2) = 20.
+    db_pool_size: int = 3
+    db_max_overflow: int = 2
 
     querido_diario_base_url: str = "https://api.queridodiario.org.br"
     # IBGE codes: Contagem (3118601) and Betim (3106705).
