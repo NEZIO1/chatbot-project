@@ -127,9 +127,10 @@ def validar_pergunta(conteudo: str, max_caracteres: int) -> str:
     """The question as it is stored and sent to the agent, or a 422 with a Portuguese detail.
 
     Surrounding whitespace is dropped first: a question of only spaces is empty, and a trailing
-    newline does not count against the limit.
+    newline does not count against the limit. NUL characters are dropped too, because Postgres
+    cannot store them in a text column and the insert would fail with a 500.
     """
-    pergunta = conteudo.strip()
+    pergunta = conteudo.replace("\x00", "").strip()
     if not pergunta:
         raise ProblemError(422, "A pergunta não pode ser vazia.")
     if len(pergunta) > max_caracteres:

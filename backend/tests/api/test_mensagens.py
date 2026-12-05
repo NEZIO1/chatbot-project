@@ -896,3 +896,14 @@ def test_a_request_without_a_key_does_not_use_up_anyones_budget(limited, http, c
         )
 
     assert post_message(http, caller, conversa).status_code == 200
+
+
+def test_nul_characters_are_dropped_from_the_question():
+    # Postgres cannot store NUL in a text column; keeping it would turn a typo into a 500.
+    assert mensagens.validar_pergunta("licita\x00ção", 1000) == "licitação"
+
+
+def test_a_question_of_only_nul_and_spaces_is_empty():
+    with pytest.raises(mensagens.ProblemError) as excinfo:
+        mensagens.validar_pergunta(" \x00 \x00 ", 1000)
+    assert excinfo.value.detail == "A pergunta não pode ser vazia."
