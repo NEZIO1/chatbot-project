@@ -89,9 +89,10 @@ npm install
 npm run dev
 npm test
 npm run lint
+npm run gen:api   # regenerate lib/api-types.ts from the contract
 
-# contract mock for frontend work (from repo root)
+# contract mock for frontend work (from repo root), on http://127.0.0.1:4010
 npx @stoplight/prism-cli mock contracts/openapi.yaml
 ```
 
-A troca de stack (B1 no backend, F1 no frontend) já aconteceu nos dois lados. Os comandos acima valem.
+A troca de stack (B1 no backend, F1 no frontend) já aconteceu nos dois lados, e os comandos acima valem. Como subir a API local para o front está no `frontend/CLAUDE.md`, seção "Desenvolvimento local".

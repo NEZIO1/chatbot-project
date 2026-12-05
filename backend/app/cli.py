@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth import generate_key, hash_key
 from app.db.models import ApiClient
 from app.db.session import SessionLocal
+from app.ingest.cli import ingest_app
 
 NOME_MAX_LENGTH = 64  # matches the api_clients.nome column
 
@@ -21,9 +22,8 @@ app = typer.Typer(
     pretty_exceptions_show_locals=False,
 )
 
-# Ingestion commands are registered here by the ingest task, as a one-liner:
-#   from app.ingest.cli import ingest_app
-#   app.add_typer(ingest_app, name="ingest")
+# `chatbot ingest run` is what the Cloud Run job executes.
+app.add_typer(ingest_app, name="ingest")
 
 NomeOption = Annotated[str, typer.Option("--nome", help="Nome do cliente da API (ex.: postman).")]
 

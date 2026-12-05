@@ -40,21 +40,28 @@ def _status_phrase(status: int) -> str:
         return "Error"
 
 
-def problem_response(
-    status: int,
-    detail: str,
-    title: str | None = None,
-    headers: Mapping[str, str] | None = None,
-) -> JSONResponse:
-    body = {
+def problem_body(status: int, detail: str, title: str | None = None) -> dict[str, str | int]:
+    """The Problem Details object (RFC 9457), also used as the payload of an SSE `error` event."""
+    return {
         "type": "about:blank",
         # With type "about:blank", RFC 9457 says the title should be the HTTP status phrase.
         "title": title or _status_phrase(status),
         "status": status,
         "detail": detail,
     }
+
+
+def problem_response(
+    status: int,
+    detail: str,
+    title: str | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
     return JSONResponse(
-        body, status_code=status, headers=dict(headers or {}), media_type=PROBLEM_JSON
+        problem_body(status, detail, title),
+        status_code=status,
+        headers=dict(headers or {}),
+        media_type=PROBLEM_JSON,
     )
 
 

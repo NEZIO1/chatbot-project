@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the chatbot database backup every day
+
+[Timer]
+# 05:00 UTC is 02:00 in America/Sao_Paulo, the slot Cloud SQL used for its backup, and
+# before the 07:00 (Sao Paulo) ingestion.
+OnCalendar=*-*-* 05:00:00 UTC
+# If the VM was off at 05:00, run once when it comes back.
+Persistent=true
+Unit=chatbot-db-backup.service

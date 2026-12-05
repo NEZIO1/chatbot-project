@@ -163,6 +163,27 @@ def test_chatbot_script_is_installed():
     assert [s.value for s in scripts] == ["app.cli:app"]
 
 
+def test_ingest_commands_are_registered_in_the_root_app():
+    root = runner.invoke(cli_app, ["--help"])
+    run_help = runner.invoke(cli_app, ["ingest", "run", "--help"])
+    backfill_help = runner.invoke(cli_app, ["ingest", "backfill", "--help"])
+
+    assert root.exit_code == 0
+    assert "ingest" in root.output
+    assert run_help.exit_code == 0, run_help.output
+    assert "--dev" in run_help.output
+    assert backfill_help.exit_code == 0, backfill_help.output
+    assert "--desde" in backfill_help.output
+    assert "--dev" in backfill_help.output
+
+
+def test_ingest_without_arguments_lists_its_commands():
+    result = runner.invoke(cli_app, ["ingest"])
+
+    assert "run" in result.output
+    assert "backfill" in result.output
+
+
 def test_cli_output_never_reaches_the_logs(caplog: pytest.LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 

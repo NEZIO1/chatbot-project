@@ -4,14 +4,41 @@ variable "project_id" {
 }
 
 variable "region" {
-  description = "Region for Artifact Registry, Cloud SQL and (later) Cloud Run. Must offer the Vertex AI model chosen in the spec, section 8."
+  description = "Region for Artifact Registry, the VPC, the database VM, Cloud Run and the backup bucket. Must offer the Vertex AI model chosen in the spec, section 8, and must be a Free Tier region for Compute Engine and Cloud Storage (us-west1, us-central1 or us-east1)."
   type        = string
 }
 
-variable "sql_tier" {
-  description = "Cloud SQL machine tier. The smallest shared-core tier is enough for the MVP."
+variable "db_zone" {
+  description = "Zone of the database VM and of its data disk. Must be inside var.region and inside a Free Tier region: the e2-micro VM and 30 GB of standard disk are free only in us-west1, us-central1 and us-east1 (https://docs.cloud.google.com/free/docs/free-cloud-features). Changing it later means a new data disk, which is blocked by prevent_destroy on purpose."
   type        = string
-  default     = "db-f1-micro"
+  default     = "us-central1-a"
+
+  validation {
+    condition     = can(regex("^(us-west1|us-central1|us-east1)-[a-z]$", var.db_zone))
+    error_message = "db_zone must be a zone of us-west1, us-central1 or us-east1. Outside them the e2-micro VM and the standard disk are billed (Free Tier, https://docs.cloud.google.com/free/docs/free-cloud-features)."
+  }
+
+  validation {
+    condition     = startswith(var.db_zone, "${var.region}-")
+    error_message = "db_zone must be a zone of var.region."
+  }
+}
+
+variable "postgres_image_tag" {
+  description = "Tag of the pgvector/pgvector image that runs the database. Pinned on purpose: the VM is replaced when it changes, so a bump is always a reviewed PR. Pick tags like <pgvector version>-pg16-bookworm on https://hub.docker.com/r/pgvector/pgvector/tags and stay on Postgres 16 (a major bump needs pg_upgrade or a dump and restore, see infra/DB.md)."
+  type        = string
+  default     = "0.8.7-pg16-bookworm"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+-pg16-[a-z]+$", var.postgres_image_tag))
+    error_message = "postgres_image_tag must look like 0.8.7-pg16-bookworm (exact pgvector version, Postgres 16, Debian release)."
+  }
+}
+
+variable "db_external_ip" {
+  description = "Give the database VM an ephemeral external IPv4 address. Default false: the VM has no public address at all, reaches Google APIs through Private Google Access and pulls the Postgres image from an Artifact Registry remote repository. Cost is not the reason: the Cloud Billing Catalog SKU \"External IP Charge on a Standard VM\" bills US$ 0 for the first 744 hours per billing account per month, then US$ 0.005 per hour, so one address is free. The reason is security: a database with no public address has nothing to attack from the internet. Set true only as a fallback if pulling through the remote repository fails."
+  type        = bool
+  default     = false
 }
 
 variable "github_planner_service_account" {

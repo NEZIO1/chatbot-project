@@ -13,14 +13,19 @@ resource "google_service_account" "web" {
   depends_on = [google_project_service.apis]
 }
 
-# Project-level roles for the backend. Least privilege: only what the api and
-# the jobs call (Cloud SQL connector and Vertex AI).
-resource "google_project_iam_member" "backend_cloudsql_client" {
-  project = var.project_id
-  role    = "roles/cloudsql.client"
-  member  = "serviceAccount:${google_service_account.backend.email}"
+# Service account of the database VM. It has no project-level role: only what the
+# VM does at runtime (read one secret, write backup files, pull one image), each
+# granted on that single resource below.
+resource "google_service_account" "db" {
+  account_id   = "chatbot-db"
+  display_name = "Chatbot database VM"
+
+  depends_on = [google_project_service.apis]
 }
 
+# Project-level role for the backend. Least privilege: the api and the jobs call
+# Vertex AI. The database needs no IAM: the backend reaches it over the private VPC
+# with the password from database-url.
 resource "google_project_iam_member" "backend_aiplatform_user" {
   project = var.project_id
   role    = "roles/aiplatform.user"
@@ -41,10 +46,33 @@ resource "google_secret_manager_secret_iam_member" "web_api_key_web" {
   member    = "serviceAccount:${google_service_account.web.email}"
 }
 
-# terraform plan refreshes the database-url secret version, which reads its value.
-# The planner can already read that value from the state, so this adds no new exposure.
+# The database VM reads the password at boot with its own metadata-server token, so the
+# password never sits in instance metadata (which the planner, a viewer, can read).
+resource "google_secret_manager_secret_iam_member" "db_db_password" {
+  secret_id = google_secret_manager_secret.db_password.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.db.email}"
+}
+
+# objectCreator can add objects but cannot overwrite, read or delete them. A
+# compromised VM therefore cannot destroy the backups it uploads; the 14 day lifecycle
+# rule (backups.tf) is the only thing that deletes them.
+resource "google_storage_bucket_iam_member" "db_backups_creator" {
+  bucket = google_storage_bucket.db_backups.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.db.email}"
+}
+
+# terraform plan refreshes the secret versions below, which reads their values.
+# The planner can already read those values from the state, so this adds no new exposure.
 resource "google_secret_manager_secret_iam_member" "planner_database_url" {
   secret_id = google_secret_manager_secret.database_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${var.github_planner_service_account}"
+}
+
+resource "google_secret_manager_secret_iam_member" "planner_db_password" {
+  secret_id = google_secret_manager_secret.db_password.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${var.github_planner_service_account}"
 }

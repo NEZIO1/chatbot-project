@@ -1,0 +1,26 @@
+[Unit]
+Description=Postgres with pgvector for the chatbot
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/chatbot-db/config.env
+# docker-credential-gcr writes its settings under $HOME, and root's home is not
+# writable on Container-Optimized OS.
+Environment=HOME=/var/lib/chatbot-db
+# /run/chatbot-db is a tmpfs directory that holds the password file; systemd removes it
+# when the service stops.
+RuntimeDirectory=chatbot-db
+RuntimeDirectoryMode=0700
+# The first start formats the disk, initializes the cluster and pulls the image.
+TimeoutStartSec=900
+TimeoutStopSec=90
+Restart=always
+RestartSec=15
+ExecStartPre=-/usr/bin/docker rm -f ${CONTAINER_NAME}
+ExecStartPre=/bin/bash /etc/chatbot-db/prepare.sh
+ExecStart=/bin/bash /etc/chatbot-db/run-postgres.sh
+# The image stops on SIGINT (fast shutdown: open sessions are cut, no recovery needed).
+ExecStop=/usr/bin/docker stop --time 60 ${CONTAINER_NAME}
