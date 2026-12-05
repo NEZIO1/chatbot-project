@@ -40,7 +40,7 @@ Se durante uma tarefa aparecer algo que a spec não cobre, pare e pergunte. Não
 - Nunca faça commit ou push direto na `master`. Todo trabalho nasce numa branch: `feat/<assunto>`, `fix/<assunto>`, `docs/<assunto>` ou `chore/<assunto>`.
 - Mensagens de commit em inglês, no padrão Conventional Commits (`feat(backend): add hybrid search tool`).
 - PRs pequenos, de preferência abaixo de 400 linhas alteradas. Se passou disso, quebre.
-- Todo PR precisa da aprovação do outro dono. O agente nunca faz merge, nunca usa `--force` em branch compartilhada e nunca aprova PR.
+- Todo PR precisa da aprovação do outro dono, que pode pedir ao próprio agente para revisar, aprovar e fazer merge. O agente nunca usa `--force` em branch compartilhada.
 - Preencha o template de PR (`.github/pull_request_template.md`), incluindo como você testou.
 
 ### O humano responde pelo código
