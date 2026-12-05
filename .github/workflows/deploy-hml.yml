@@ -1,0 +1,207 @@
+# Deploy to the hml environment: build and push images, terraform apply on infra/,
+# run the migrate job, smoke test the API.
+#
+# Identity: github-deployer (write). The Workload Identity provider only accepts this
+# identity from refs/heads/master, so branch protection on master is a security
+# requirement (see infra/CI.md).
+name: deploy-hml
+
+on:
+  push:
+    branches: [master]
+    # Docs and the locally applied layers (bootstrap, dominio) do not change what runs in hml.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "infra/bootstrap/**"
+      - "infra/dominio/**"
+  workflow_dispatch:
+
+# Nothing at workflow level; the job asks for what it needs.
+permissions: {}
+
+# One deploy at a time. A running deploy is never cancelled (killing terraform apply
+# half way is worse than waiting), later runs wait in the queue.
+concurrency:
+  group: deploy-hml
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: hml
+    permissions:
+      contents: read
+      id-token: write # exchange the GitHub OIDC token for github-deployer credentials
+    defaults:
+      run:
+        shell: bash
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_IN_AUTOMATION: "true"
+      # TF_VAR_ (not -var) on purpose: an undeclared variable is ignored instead of being an
+      # error, so the same workflow works before the web image variable exists in infra/.
+      TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_region: ${{ vars.GCP_REGION }}
+      TF_VAR_github_planner_service_account: ${{ vars.GCP_PLANNER_SA }}
+    steps:
+      - name: Check ref and repository variables
+        env:
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_PLANNER_SA: ${{ vars.GCP_PLANNER_SA }}
+          GCP_DEPLOYER_SA: ${{ vars.GCP_DEPLOYER_SA }}
+        run: |
+          # workflow_dispatch can be started from any branch, but the deployer identity only
+          # accepts master. Fail here with a clear message instead of an opaque auth error.
+          if [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+            echo "::error::Deploys only run from refs/heads/master (got ${GITHUB_REF})."
+            exit 1
+          fi
+          missing=0
+          for name in GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_PLANNER_SA GCP_DEPLOYER_SA TF_STATE_BUCKET; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository variable ${name} is not set (see infra/CI.md)."
+              missing=1
+            fi
+          done
+          exit "${missing}"
+
+      - name: Check out the repository
+        uses: actions/checkout@v7 # checked 2026-12-05: v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud as github-deployer
+        uses: google-github-actions/auth@v3 # checked 2026-12-05: v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3 # checked 2026-12-05: v3.0.1
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Resolve image tags
+        id: images
+        run: |
+          registry="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/chatbot"
+          {
+            echo "api_image=${registry}/api:${GITHUB_SHA}"
+            # The web image is built only once the frontend has a Dockerfile. Until then,
+            # Terraform gets the public placeholder image (same default as the variable).
+            if [ -f frontend/Dockerfile ]; then
+              echo "build_web=true"
+              echo "web_image=${registry}/web:${GITHUB_SHA}"
+            else
+              echo "build_web=false"
+              echo "web_image=us-docker.pkg.dev/cloudrun/container/hello"
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push the api image
+        env:
+          API_IMAGE: ${{ steps.images.outputs.api_image }}
+        run: |
+          docker build --tag "${API_IMAGE}" backend
+          docker push "${API_IMAGE}"
+
+      - name: Build and push the web image
+        if: steps.images.outputs.build_web == 'true'
+        env:
+          WEB_IMAGE: ${{ steps.images.outputs.web_image }}
+        run: |
+          docker build --tag "${WEB_IMAGE}" frontend
+          docker push "${WEB_IMAGE}"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4 # checked 2026-12-05: v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Terraform init
+        working-directory: infra
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="prefix=infra"
+
+      - name: Terraform apply
+        working-directory: infra
+        env:
+          TF_VAR_api_image: ${{ steps.images.outputs.api_image }}
+          TF_VAR_web_image: ${{ steps.images.outputs.web_image }}
+        run: terraform apply -input=false -auto-approve
+
+      - name: Read Terraform outputs
+        id: tf
+        working-directory: infra
+        run: |
+          for name in api_service_url migrate_job_name; do
+            value="$(terraform output -raw "${name}")"
+            if [ -z "${value}" ]; then
+              echo "::error::Terraform output ${name} is empty."
+              exit 1
+            fi
+            echo "${name}=${value}" >> "$GITHUB_OUTPUT"
+          done
+
+      # The migrate job runs after the apply, so for a few seconds the new API revision
+      # runs against the old schema. Migrations must stay compatible with the previous
+      # code version (see infra/CI.md).
+      - name: Run database migrations
+        env:
+          MIGRATE_JOB: ${{ steps.tf.outputs.migrate_job_name }}
+        run: |
+          gcloud run jobs execute "${MIGRATE_JOB}" \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --wait
+
+      - name: Smoke test /healthz
+        env:
+          API_URL: ${{ steps.tf.outputs.api_service_url }}
+        run: |
+          url="${API_URL%/}/healthz"
+          attempts=5
+          delay=5
+          for attempt in $(seq 1 "${attempts}"); do
+            # --fail turns HTTP 4xx and 5xx into a non-zero exit. The generous timeout
+            # covers a cold start of the Cloud Run instance.
+            if curl --fail --silent --show-error --max-time 30 "${url}"; then
+              echo
+              echo "Smoke test passed on attempt ${attempt}."
+              exit 0
+            fi
+            if [ "${attempt}" -lt "${attempts}" ]; then
+              echo "Attempt ${attempt}/${attempts} failed, retrying in ${delay}s."
+              sleep "${delay}"
+              delay=$((delay * 2))
+            fi
+          done
+          echo "::error::GET ${url} did not return 2xx after ${attempts} attempts."
+          exit 1
+
+      - name: Write job summary
+        if: ${{ success() }}
+        env:
+          API_URL: ${{ steps.tf.outputs.api_service_url }}
+          API_IMAGE: ${{ steps.images.outputs.api_image }}
+          WEB_IMAGE: ${{ steps.images.outputs.web_image }}
+        run: |
+          {
+            echo "### Deploy hml"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- API: ${API_URL}"
+            echo "- Imagem api: \`${API_IMAGE}\`"
+            echo "- Imagem web: \`${WEB_IMAGE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

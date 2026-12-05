@@ -1,0 +1,70 @@
+# CodeQL static analysis for Python (backend) and JavaScript/TypeScript (frontend).
+#
+# build-mode "none" analyzes the source files directly, with no build. Both languages
+# support it, so the job never depends on a toolchain or on an autobuild guess.
+# CodeQL fails when it finds no source file for a language, so each matrix entry first
+# checks whether the repository has any file of that language and skips the analysis if not
+# (for example while frontend/ has no code yet).
+name: codeql
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+# Nothing at workflow level; the job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload the results to code scanning
+      actions: read # needed by the CodeQL action in private repositories
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            pathspecs: "*.py"
+          - language: javascript-typescript
+            pathspecs: "*.js *.jsx *.mjs *.cjs *.ts *.tsx *.mts *.cts"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7 # checked 2026-12-05: v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for source files
+        id: sources
+        env:
+          PATHSPECS: ${{ matrix.pathspecs }}
+        run: |
+          read -r -a specs <<< "${PATHSPECS}"
+          if [ -n "$(git ls-files -- "${specs[@]}" | head -n 1)" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No ${{ matrix.language }} source files in the repository yet, skipping the analysis."
+          fi
+
+      - name: Initialize CodeQL
+        if: steps.sources.outputs.found == 'true'
+        uses: github/codeql-action/init@v4 # checked 2026-12-05: v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Run CodeQL analysis
+        if: steps.sources.outputs.found == 'true'
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"

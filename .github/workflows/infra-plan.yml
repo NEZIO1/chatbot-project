@@ -1,0 +1,241 @@
+# Terraform plan on pull requests, published as a single sticky comment.
+#
+# Identity: github-planner (read-only). It can read the state but not write to it, so the
+# plan runs with -lock=false (locking would need to create an object in the state bucket).
+# Two jobs on purpose: the job that holds cloud credentials (plan) cannot write to the PR,
+# and the job that writes to the PR (comment) has no cloud credentials.
+name: infra-plan
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "infra/**"
+      - "!infra/bootstrap/**"
+      - "!infra/dominio/**"
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/infra-plan.yml"
+
+# Nothing at workflow level; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: infra-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Fork PRs get no OIDC token and must never run with cloud access.
+    # The job is also skipped until the repository variables are registered (see infra/CI.md),
+    # so PRs are not blocked while the bootstrap is not applied yet.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && vars.GCP_WIF_PROVIDER != ''
+    permissions:
+      contents: read
+      id-token: write # exchange the GitHub OIDC token for github-planner credentials
+    outputs:
+      fmt: ${{ steps.fmt.outcome }}
+      init: ${{ steps.init.outcome }}
+      validate: ${{ steps.validate.outcome }}
+      plan: ${{ steps.plan.outcome }}
+      exitcode: ${{ steps.plan.outputs.exitcode }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      TF_IN_AUTOMATION: "true"
+      # TF_VAR_ (not -var) on purpose: an undeclared variable is ignored instead of being an
+      # error, so the same workflow works before the web image variable exists in infra/.
+      TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_region: ${{ vars.GCP_REGION }}
+      TF_VAR_github_planner_service_account: ${{ vars.GCP_PLANNER_SA }}
+    steps:
+      - name: Check out the merge commit of the PR
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve image tags
+        working-directory: .
+        run: |
+          registry="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/chatbot"
+          echo "TF_VAR_api_image=${registry}/api:${HEAD_SHA}" >> "$GITHUB_ENV"
+          # The web image only exists once the frontend has a Dockerfile. Until then,
+          # Terraform gets the public placeholder image (same default as the variable).
+          if [ -f frontend/Dockerfile ]; then
+            echo "TF_VAR_web_image=${registry}/web:${HEAD_SHA}" >> "$GITHUB_ENV"
+          else
+            echo "TF_VAR_web_image=us-docker.pkg.dev/cloudrun/container/hello" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4 # checked 2026-12-05: v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Terraform fmt
+        id: fmt
+        run: terraform fmt -check -recursive
+
+      - name: Authenticate to Google Cloud as github-planner
+        uses: google-github-actions/auth@v3 # checked 2026-12-05: v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PLANNER_SA }}
+
+      - name: Terraform init
+        id: init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="prefix=infra"
+
+      - name: Terraform validate
+        id: validate
+        run: terraform validate
+
+      - name: Terraform plan
+        id: plan
+        run: |
+          mkdir -p "${RUNNER_TEMP}/plan"
+          set +e
+          terraform plan -input=false -lock=false -no-color -detailed-exitcode 2>&1 \
+            | tee "${RUNNER_TEMP}/plan/plan.txt"
+          code="${PIPESTATUS[0]}"
+          echo "exitcode=${code}" >> "$GITHUB_OUTPUT"
+          # Exit codes with -detailed-exitcode: 0 no changes, 2 changes, 1 error.
+          if [ "$code" -eq 1 ]; then
+            exit 1
+          fi
+          exit 0
+
+      - name: Upload plan output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7 # checked 2026-12-05: v7.0.2
+        with:
+          name: infra-plan
+          path: ${{ runner.temp }}/plan/plan.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+  comment:
+    name: comment
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' }}
+    permissions:
+      pull-requests: write # create or update the sticky plan comment
+    steps:
+      - name: Download plan output
+        uses: actions/download-artifact@v8 # checked 2026-12-05: v8.0.2
+        with:
+          name: infra-plan
+          path: plan
+        continue-on-error: true # missing when fmt, init or validate failed before the plan
+
+      - name: Post or update the plan comment
+        uses: actions/github-script@v9 # checked 2026-12-05: v9.0.0
+        env:
+          FMT: ${{ needs.plan.outputs.fmt }}
+          INIT: ${{ needs.plan.outputs.init }}
+          VALIDATE: ${{ needs.plan.outputs.validate }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+          EXITCODE: ${{ needs.plan.outputs.exitcode }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const fs = require('fs');
+            const MARKER = '<!-- infra-plan-sticky-comment -->';
+            // GitHub rejects comments above 65536 characters. Keep room for the header.
+            const MAX_PLAN_CHARS = 58000;
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { FMT, INIT, VALIDATE, PLAN, EXITCODE, HEAD_SHA } = process.env;
+
+            let planText = '';
+            try {
+              planText = fs.readFileSync('plan/plan.txt', 'utf8');
+            } catch (e) {
+              planText = '';
+            }
+
+            let status;
+            if (FMT === 'failure') {
+              status = 'O `terraform fmt -check` falhou. Rode `terraform fmt -recursive` em `infra/` e envie o commit.';
+            } else if (INIT === 'failure') {
+              status = 'O `terraform init` falhou.';
+            } else if (VALIDATE === 'failure') {
+              status = 'O `terraform validate` falhou.';
+            } else if (PLAN === 'failure' || EXITCODE === '1') {
+              status = 'O `terraform plan` falhou.';
+            } else if (EXITCODE === '0') {
+              status = 'Sem mudanças na infraestrutura.';
+            } else if (EXITCODE === '2') {
+              const summary = planText.match(/^Plan: .*$/m);
+              status = summary ? summary[0] : 'Há mudanças na infraestrutura.';
+            } else {
+              status = 'O plan não terminou. Veja o log do job.';
+            }
+
+            // Longest run of backticks in the plan, so the fence below cannot be closed by the content.
+            const longestRun = (planText.match(/`+/g) || []).reduce((n, s) => Math.max(n, s.length), 0);
+            const fence = '`'.repeat(Math.max(3, longestRun + 1));
+
+            let shown = planText;
+            let notice = '';
+            if (shown.length > MAX_PLAN_CHARS) {
+              const omitted = shown.length - MAX_PLAN_CHARS;
+              shown = shown.slice(0, MAX_PLAN_CHARS);
+              notice = `\n\n_Saída truncada: ${omitted} caracteres omitidos por causa do limite de tamanho do comentário. A saída completa está no [log do job](${runUrl})._`;
+            }
+
+            const lines = [
+              MARKER,
+              '## Terraform plan (`infra/`)',
+              '',
+              `**${status}**`,
+              '',
+              `Commit \`${HEAD_SHA.slice(0, 7)}\`. As tags das imagens mudam a cada commit, então uma troca de \`image\` no plan é esperada. [Log do job](${runUrl}).`,
+            ];
+            if (shown.trim() !== '') {
+              lines.push('', '<details><summary>Saída completa</summary>', '', fence, shown, fence, '</details>');
+            }
+            const body = lines.join('\n') + notice;
+
+            // Sticky comment: update the one this workflow posted before, or create it.
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user && c.user.type === 'Bot' && c.body && c.body.includes(MARKER),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
