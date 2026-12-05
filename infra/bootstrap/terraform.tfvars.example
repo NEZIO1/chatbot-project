@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (ignored by git) and replace the placeholders.
+
+billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+project_id         = "your-unique-project-id"
+region             = "your-gcp-region"
+budget_amount_brl  = 200

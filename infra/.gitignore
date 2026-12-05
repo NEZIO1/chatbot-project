@@ -1,0 +1,19 @@
+# Terraform local working data
+.terraform/
+
+# State may hold secrets (e.g. generated passwords); it lives in the private bucket, never in git
+*.tfstate
+*.tfstate.*
+
+# Real variable values stay out of git. Commit only terraform.tfvars.example
+*.tfvars
+*.tfvars.json
+
+# Real backend settings (bucket name) and saved plans
+backend.hcl
+*.tfplan
+tfplan
+
+# Terraform crash logs
+crash.log
+crash.*.log
