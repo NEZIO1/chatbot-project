@@ -3,11 +3,10 @@
 Every query here is scoped to the authenticated client: a conversation (or a message) of another
 client is answered exactly like one that does not exist, so ids of other clients cannot be probed.
 
-`POST /v1/conversas/{conversa_id}/mensagens` (the agent endpoint) is added to this router by the
-messages task.
+`POST /v1/conversas/{conversa_id}/mensagens` (the agent endpoint) lives in `mensagens.py`.
 """
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,6 +22,7 @@ from app.api.common import (
 from app.api.schemas import Conversa, ConversaResumo, Feedback, Mensagem
 from app.db import models
 from app.errors import ProblemError
+from app.ratelimit import rate_limited
 
 router = APIRouter(tags=["conversas"])
 
@@ -32,7 +32,8 @@ router = APIRouter(tags=["conversas"])
     status_code=201,
     operation_id="criarConversa",
     summary="Cria uma conversa",
-    responses=problem_responses(401),
+    responses=problem_responses(401, 429),
+    dependencies=[Depends(rate_limited("criar_conversa"))],
 )
 def criar_conversa(
     request: Request, response: Response, client: ClientDep, session: SessionDep

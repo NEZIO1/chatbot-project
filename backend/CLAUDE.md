@@ -21,6 +21,8 @@ backend/
     main.py          # FastAPI app, routers, error handlers
     config.py        # settings from env (pydantic-settings)
     auth.py          # Bearer API key check
+    ratelimit.py     # in-memory rate limit per client and route
+    openapi.py       # fixes FastAPI's generated OpenAPI so it matches the contract
     api/             # one router per resource (cidades, conversas, trechos)
     agent/           # agent loop, tools, system prompt, citation validation
     llm/             # LLMClient interface + one adapter per provider

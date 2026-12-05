@@ -89,6 +89,20 @@ class Conversa(ConversaResumo):
     mensagens: list[Mensagem]
 
 
+class NovaMensagem(BaseModel):
+    # No length constraint here on purpose. A `Field(min_length=...)` would make FastAPI answer
+    # with the generic 422. The handler checks the length instead, against
+    # `Settings.max_caracteres_pergunta`, so the front gets a specific Portuguese `detail`.
+    conteudo: str
+
+
+class EventoDone(BaseModel):
+    """Payload of the SSE `done` event: the id of the stored answer and the token usage."""
+
+    mensagem_id: UUID
+    uso: Uso
+
+
 class Feedback(BaseModel):
     nota: Literal["positivo", "negativo"]
     comentario: str | None = Field(default=None, max_length=500)

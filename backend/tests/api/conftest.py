@@ -25,6 +25,7 @@ from app.config import get_settings
 from app.db.models import ApiClient, Chunk, Conversa, Diario, Mensagem
 from app.db.session import get_session
 from app.main import create_app
+from app.ratelimit import SlidingWindowRateLimiter
 
 CONTRACT_PATH = Path(__file__).resolve().parents[3] / "contracts" / "openapi.yaml"
 CONTRACT_URI = "urn:chatbot:openapi"
@@ -152,9 +153,11 @@ def contract() -> Contract:
 
 
 @pytest.fixture
-def app(db_session: Session) -> FastAPI:
+def app(db_session: Session, clock) -> FastAPI:
     app = create_app()
     app.dependency_overrides[get_session] = lambda: db_session
+    # The rate limiter runs on a manual clock: no test depends on real time or has to sleep.
+    app.state.rate_limiter = SlidingWindowRateLimiter(clock=clock)
     return app
 
 
