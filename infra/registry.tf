@@ -29,5 +29,15 @@ resource "google_artifact_registry_repository" "chatbot" {
     }
   }
 
+  cleanup_policies {
+    id     = "delete-everything-else"
+    action = "DELETE"
+
+    # Only the 10 newest versions per image survive; rollback beyond 10 merges is not a requirement.
+    condition {
+      tag_state = "ANY"
+    }
+  }
+
   depends_on = [google_project_service.apis]
 }
