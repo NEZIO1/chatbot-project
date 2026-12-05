@@ -18,12 +18,14 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "openapi-typescript": "^7.4.1",
+    "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^2.1.4"
   }
