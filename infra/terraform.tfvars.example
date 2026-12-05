@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (ignored by git) and fill in the real values.
+project_id = "<your-gcp-project-id>"
+region     = "<region-with-the-chosen-model>"
+
+# Optional overrides:
+# sql_tier = "db-f1-micro"
