@@ -2,6 +2,6 @@
 # The bucket is the one created by infra/bootstrap (output: tfstate_bucket).
 bucket = "<project_id>-tfstate"
 
-# Keep this prefix different from the one used by infra/bootstrap, so the two
+# infra/bootstrap uses the prefix "bootstrap". Keep them different, so the two
 # root modules never share a state file inside the same bucket.
 prefix = "infra"

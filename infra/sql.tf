@@ -11,12 +11,17 @@ resource "google_sql_database_instance" "main" {
   database_version = "POSTGRES_16"
 
   # The only fixed cost of the project, and it holds the ingested data:
-  # destroying it requires turning this off in a separate, deliberate apply.
+  # destroying it requires turning this and the settings flag below off in a
+  # separate, deliberate apply.
   deletion_protection = true
 
   settings {
     edition = "ENTERPRISE"
     tier    = var.sql_tier
+
+    # Second layer: protection enforced by the Cloud SQL API itself, so the
+    # instance also survives a delete from the console or gcloud.
+    deletion_protection_enabled = true
 
     availability_type = "ZONAL"
     disk_type         = "PD_SSD"
