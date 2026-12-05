@@ -232,7 +232,7 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Workload Identity Federation | 1 pool + 1 provider | o GitHub Actions entra no GCP sem chave JSON |
 | Service accounts do CI | 2 | `github-planner` (leitura, usada nos PRs) e `github-deployer` (escrita, só na `master`) |
 | Mapeamento de domínio do Cloud Run | 2 | `chatbot.hml.vhmac.com` (web) e `api.chatbot.hml.vhmac.com` (api) |
-| Registros DNS na Hostinger | 2 CNAME + 1 TXT | apontam os subdomínios para o Google e verificam o domínio |
+| Registros DNS na Hostinger | 2 CNAME | apontam os subdomínios para o Google (a verificação do domínio é manual, ver "Domínio") |
 
 O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
 
@@ -269,7 +269,8 @@ merge na master: build das imagens (tag = SHA do commit) -> push no Artifact Reg
 ### Domínio
 
 - Região `us-central1`, uma das que têm mapeamento de domínio nativo e gratuito no Cloud Run. São Paulo não tem. O mapeamento ainda é recurso em preview, e o risco foi aceito para não pagar um load balancer.
-- Domínio `vhmac.com`, com DNS na Hostinger. Os subdomínios apontam por CNAME para o Google, e a verificação de propriedade no Google Search Console é feita por registro TXT gerenciado pelo mesmo Terraform.
+- Domínio `vhmac.com`, com DNS na Hostinger. O Terraform cria um CNAME por subdomínio apontando para o Google.
+- A verificação de propriedade no Google Search Console é feita à mão, de preferência por CNAME. O provider da Hostinger, ao remover um registro, apaga todos os registros de mesmo nome e tipo e recria os outros numa segunda chamada. Um TXT gerenciado na raiz poria nesse caminho o SPF do e-mail do domínio.
 
 Ordem de criação: bootstrap, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, entra quando a ingestão estiver pronta para rodar. O domínio entra depois que os serviços do Cloud Run existirem.
 
