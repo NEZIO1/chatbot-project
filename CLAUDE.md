@@ -95,4 +95,4 @@ npm run gen:api   # regenerate lib/api-types.ts from the contract
 npx @stoplight/prism-cli mock contracts/openapi.yaml
 ```
 
-O backend já está em FastAPI. O `frontend/` continua com o esqueleto Vite até a tarefa F1, e os comandos de front acima valem depois dela. Como subir a API local para o front está no `frontend/CLAUDE.md`, seção "Desenvolvimento local".
+A troca de stack (B1 no backend, F1 no frontend) já aconteceu nos dois lados, e os comandos acima valem. Como subir a API local para o front está no `frontend/CLAUDE.md`, seção "Desenvolvimento local".
