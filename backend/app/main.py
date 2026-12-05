@@ -3,9 +3,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import BaseModel
 
-from app.api import cidades, conversas, trechos
+from app.api import cidades, conversas, mensagens, trechos
 from app.auth import require_client
 from app.errors import register_error_handlers
+from app.openapi import install_contract_openapi
+from app.ratelimit import SlidingWindowRateLimiter
 
 
 class HealthResponse(BaseModel):
@@ -17,6 +19,10 @@ def create_app() -> FastAPI:
 
     # No CORS middleware on purpose: no browser calls this API directly (spec, section 4).
     register_error_handlers(app)
+    install_contract_openapi(app)
+
+    # One limiter per app, in memory (spec, section 4). Tests replace it to control the clock.
+    app.state.rate_limiter = SlidingWindowRateLimiter()
 
     @app.get("/healthz", operation_id="healthz", tags=["saude"])
     def healthz() -> HealthResponse:
@@ -27,6 +33,7 @@ def create_app() -> FastAPI:
     v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_client)])
     v1.include_router(cidades.router)
     v1.include_router(conversas.router)
+    v1.include_router(mensagens.router)
     v1.include_router(trechos.router)
     app.include_router(v1)
 

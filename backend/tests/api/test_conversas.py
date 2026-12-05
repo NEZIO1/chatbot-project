@@ -2,8 +2,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.config import Settings, get_settings
 from app.db.models import Conversa
 
 COLLECTION = "/v1/conversas"
@@ -204,3 +206,18 @@ def test_get_requires_authentication(http, contract, caller, factories):
 
     contract.assert_response(response, "GET", ITEM)
     assert response.status_code == 401
+
+
+# --- rate limit of POST /v1/conversas ------------------------------------------------------------
+# The full rate-limit behaviour (window, buckets, Retry-After) is covered in test_mensagens.py.
+
+
+def test_create_is_429_after_the_per_minute_limit(app, caller):
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, rate_limit_por_minuto=2
+    )
+    client = TestClient(app)
+
+    codes = [client.post(COLLECTION, headers=caller.headers).status_code for _ in range(3)]
+
+    assert codes == [201, 201, 429]
