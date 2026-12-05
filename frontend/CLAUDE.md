@@ -26,7 +26,7 @@ O `create-next-app` gera um `AGENTS.md`, que o `next dev` recria se for apagado.
 
 O visual fica a critério do @NEZIO1. Estas bibliotecas podem entrar sem discussão:
 
-- Tailwind CSS 4, que já vem com o `create-next-app`, para todo o estilo.
+- Tailwind CSS 4 para o estilo. O `create-next-app --tailwind` já instala; num app criado sem ele, siga o guia de instalação para Next.js no site do Tailwind.
 - shadcn/ui para componentes (botão, campo de texto, painel lateral `Sheet`, tooltip, toast). Ele copia o código de cada componente para `components/ui/`, em cima do Radix, que já cuida de foco, teclado e leitor de tela. Comece com `npx shadcn@latest init`.
 - lucide-react para ícones.
 - `next/font` para as fontes. O Next baixa a fonte no build e serve do próprio servidor.
