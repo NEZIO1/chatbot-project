@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "gen:types": "openapi-typescript ../contracts/openapi.yaml -o lib/api-types.ts"
+    "typecheck": "tsc --noEmit",
+    "gen:api": "openapi-typescript ../contracts/openapi.yaml -o lib/api-types.ts"
   },
   "dependencies": {
     "next": "16.5.0",

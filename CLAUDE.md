@@ -94,4 +94,4 @@ npm run lint
 npx @stoplight/prism-cli mock contracts/openapi.yaml
 ```
 
-Enquanto o plano não executar a tarefa de troca de stack, `backend/` e `frontend/` ainda têm o esqueleto inicial (Express e Vite). Os comandos acima valem depois dessa troca.
+A troca de stack (B1 no backend, F1 no frontend) já aconteceu nos dois lados. Os comandos acima valem.
