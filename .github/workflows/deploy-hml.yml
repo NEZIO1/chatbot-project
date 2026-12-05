@@ -9,6 +9,12 @@ name: deploy-hml
 on:
   push:
     branches: [master]
+    # Docs and the locally applied layers (bootstrap, dominio) do not change what runs in hml.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "infra/bootstrap/**"
+      - "infra/dominio/**"
   workflow_dispatch:
 
 # Nothing at workflow level; the job asks for what it needs.
