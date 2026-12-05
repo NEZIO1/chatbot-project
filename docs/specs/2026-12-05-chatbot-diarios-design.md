@@ -1,0 +1,252 @@
+# Spec: chatbot dos Diários Oficiais de Contagem e Betim
+
+- Data: 2026-12-05
+- Autores: @euvhmac, @NEZIO1
+- Status: em revisão
+
+## 1. Objetivo
+
+Um chatbot que responde perguntas sobre os Diários Oficiais de Contagem e Betim, com citação clicável do trecho e do PDF oficial em toda resposta. Exemplos de pergunta:
+
+- "Quais licitações de pavimentação Betim abriu em novembro?"
+- "Qual a maior licitação de Contagem desde setembro?"
+- "O que saiu sobre merenda escolar no diário de Contagem da semana passada?"
+
+O projeto é peça de portfólio para vaga de AI Engineer. Por isso, além de funcionar, ele precisa mostrar engenharia: agente com ferramentas, busca híbrida, extração estruturada, avaliação com números e deploy de verdade.
+
+### Critério de pronto do MVP
+
+1. O app web está no ar com URL pública.
+2. A API está documentada em `/docs` e a collection importa no Postman a partir de `/openapi.json`.
+3. A ingestão roda sozinha uma vez por dia.
+4. Os evals rodam com um comando e os números estão no README.
+
+### Fora do escopo do MVP
+
+Login de usuário final, alertas por e-mail, outras cidades, app mobile, Terraform, domínio próprio. Ficam no README como próximos passos.
+
+## 2. Fonte de dados
+
+API pública do Querido Diário (Open Knowledge Brasil). Fatos verificados em 2026-12-05:
+
+- A API mudou de endereço. O correto é `https://api.queridodiario.org.br`. O domínio antigo `api.queridodiario.ok.org.br` falha no TLS.
+- O texto completo de cada diário vem no campo `txt_url`, que ainda aponta para `data.queridodiario.ok.org.br`. Esse domínio responde (HTTP 200). O equivalente sem `.ok` falha. A ingestão usa o `txt_url` exatamente como a API devolve.
+- Belo Horizonte (IBGE 3106200) ficou de fora: o diário mais recente na base é de 2026-03-25.
+- Cobertura desde 2026-09-01: Contagem (IBGE 3118601) com 56 diários, último em 2026-12-03; Betim (IBGE 3106705) com 52 diários, último em 2026-12-04.
+- Cada diário tem entre 180 KB e 470 KB de texto.
+- Os diários de Contagem repetem um bloco longo sobre assinatura digital. A limpeza remove esse bloco antes do chunking.
+
+Recorte do MVP: Contagem e Betim, diários publicados a partir de 2026-09-01, com atualização diária.
+
+## 3. Arquitetura
+
+```
+ Cloud Scheduler (diário, 07:00 America/Sao_Paulo)
+        |
+        v
+ Cloud Run Job: ingest
+   coletar -> baixar .txt -> limpar -> chunk -> embed -> gravar
+                                   \-> filtro de palavras-chave -> LLM extrai licitação
+        |
+        v
+ Cloud SQL Postgres + pgvector
+   diarios | chunks | licitacoes | conversas | mensagens | api_clients
+        ^
+        |
+ Cloud Run: api (FastAPI)  <-- Postman, evals
+   /v1/... -> agente -> buscar_trechos, consultar_licitacoes, ler_trecho
+        ^
+        | HTTPS + Authorization: Bearer (servidor para servidor)
+        |
+ Cloud Run: web (Next.js)
+   rotas BFF guardam a API key -> navegador recebe só o stream
+```
+
+### Divisão do trabalho
+
+- @euvhmac: infra, ingestão, banco, API, autenticação, deploy.
+- @NEZIO1: app Next.js, rotas BFF, streaming, painel de citações.
+- Em par (@NEZIO1 no teclado, @euvhmac navegando): agente e evals.
+
+O contrato `contracts/openapi.yaml` é escrito primeiro. Com ele pronto, o front trabalha contra um mock e o back implementa em paralelo.
+
+## 4. API REST
+
+Contrato completo em `contracts/openapi.yaml`. Resumo:
+
+| Método e caminho | Descrição |
+|---|---|
+| `GET /healthz` | health check, sem autenticação |
+| `GET /v1/cidades` | cidades cobertas, quantidade de diários e data do último |
+| `POST /v1/conversas` | cria uma conversa |
+| `GET /v1/conversas/{conversa_id}` | conversa com todas as mensagens |
+| `POST /v1/conversas/{conversa_id}/mensagens` | envia uma pergunta e recebe a resposta |
+| `POST /v1/mensagens/{mensagem_id}/feedback` | avaliação positiva ou negativa da resposta |
+| `GET /v1/trechos/{trecho_id}` | texto de um trecho citado e dados do diário |
+
+### Resposta em dois formatos
+
+O endpoint de mensagens escolhe o formato pelo header `Accept` (content negotiation):
+
+- `Accept: text/event-stream`: streaming SSE, usado pelo app. Eventos: `tool_call` (ferramenta chamada, para mostrar status), `token` (pedaço do texto), `citation` (uma citação validada), `done` (id da mensagem e uso de tokens) e `error`.
+- `Accept: application/json`: a resposta inteira num objeto só, usado por Postman e evals.
+
+### Autenticação
+
+Header `Authorization: Bearer <chave>`. Uma chave por cliente (`web`, `postman`, `evals`), revogável uma a uma. O banco guarda só o hash SHA-256 de cada chave. As chaves são criadas por um comando de administração, que mostra o valor em texto uma única vez.
+
+A API não habilita CORS, porque nenhum navegador a chama diretamente. Quem chama é o servidor do Next.js, o Postman e o script de evals, e nenhum deles passa por CORS.
+
+Cada cliente só enxerga as conversas que ele criou. Conversa de outro cliente devolve 404.
+
+### Limites
+
+- Pergunta com no máximo 1.000 caracteres.
+- Rate limit de 10 perguntas por minuto por chave, em memória, por instância. Com no máximo 2 instâncias no Cloud Run, isso é aceitável para o MVP.
+- O agente recebe as 6 mensagens mais recentes da conversa como contexto.
+
+### Formato de erro
+
+Problem Details (RFC 9457), `Content-Type: application/problem+json`, com `type`, `title`, `status` e `detail`. O `detail` é escrito em português, para o front poder mostrar direto ao usuário.
+
+## 5. Dados
+
+| Tabela | Colunas principais |
+|---|---|
+| `diarios` | `id`, `cidade_ibge`, `data`, `edicao`, `edicao_extra`, `url_pdf`, `url_txt`, `hash` (único) |
+| `chunks` | `id`, `diario_id`, `ordem`, `texto`, `tsv` (tsvector em português), `embedding` (vector) |
+| `licitacoes` | `id`, `chunk_id`, `diario_id`, `cidade_ibge`, `data`, `modalidade`, `numero`, `objeto`, `valor` (numeric, pode ser nulo) |
+| `conversas` | `id` (UUID), `api_client_id`, `criada_em` |
+| `mensagens` | `id` (UUID), `conversa_id`, `papel`, `conteudo`, `citacoes` (jsonb), `feedback`, `uso_tokens` (jsonb), `criada_em` |
+| `api_clients` | `id`, `nome`, `key_hash`, `ativo`, `criado_em` |
+
+Índices: GIN em `chunks.tsv`, HNSW em `chunks.embedding`, B-tree em `licitacoes (cidade_ibge, data)` e em `licitacoes (valor)`.
+
+A dimensão da coluna `embedding` depende do modelo de embedding escolhido (seção 8).
+
+## 6. Ingestão
+
+1. Para cada cidade, buscar no Querido Diário os diários publicados desde o último já gravado. Na primeira execução, desde 2026-09-01.
+2. Pular diários cujo `hash` já existe. Isso deixa a ingestão idempotente.
+3. Baixar o `.txt`, remover blocos repetidos (assinatura digital), normalizar espaços.
+4. Quebrar em chunks de cerca de 800 tokens com 100 de sobreposição, respeitando quebras de seção quando houver.
+5. Gerar embeddings em lote e gravar diário e chunks numa transação.
+6. Extração de licitações:
+   - um filtro de palavras-chave seleciona os chunks candidatos (pregão, concorrência, tomada de preços, dispensa, inexigibilidade, aviso de licitação);
+   - só os candidatos vão para o LLM, que devolve JSON no schema da tabela `licitacoes`;
+   - o JSON é validado com Pydantic. Se falhar, tenta uma vez. Se falhar de novo, o chunk é registrado no log e segue sem extração;
+   - campo que não aparece no texto fica nulo. O prompt proíbe estimar valor.
+
+Comandos: `ingest run` (incremental, usado pelo job) e `ingest backfill --desde AAAA-MM-DD`.
+
+## 7. Agente
+
+### Loop
+
+O modelo recebe o prompt de sistema, as mensagens recentes e a pergunta. A cada rodada, ele pode chamar ferramentas ou responder. Há um teto de 5 rodadas de ferramenta por pergunta. Ao atingir o teto, o agente responde com o que já tem ou diz que não encontrou.
+
+### Ferramentas
+
+1. `buscar_trechos(consulta, cidade?, desde?, ate?)`: busca híbrida. Roda a busca full-text do Postgres e a busca vetorial, junta os dois rankings com Reciprocal Rank Fusion e devolve os 8 melhores trechos com id, cidade, data e texto.
+2. `consultar_licitacoes(cidade?, modalidade?, desde?, ate?, texto_objeto?, ordenar_por?, limite?)`: consulta a tabela `licitacoes` com SQL parametrizado. `cidade`, `modalidade` e `ordenar_por` são `enum`. `limite` vai no máximo a 20. Cada linha traz o `chunk_id` de origem para poder ser citada.
+3. `ler_trecho(trecho_id)`: devolve o trecho inteiro e os vizinhos, para o agente conferir antes de afirmar.
+
+O modelo nunca escreve SQL. Ele só preenche filtros de uma consulta escrita por nós, o que evita injection e consultas imprevisíveis.
+
+### Citações
+
+O prompt pede que toda afirmação tirada dos diários cite a fonte no formato `[n]`, onde `n` aponta para um trecho recebido de uma ferramenta. Antes de devolver a resposta, o servidor confere cada citação. Se o trecho não veio de uma ferramenta nesta pergunta, a citação é removida e o caso vai para o log. A taxa de citações válidas é uma das métricas dos evals.
+
+### Quando não sabe
+
+O agente responde somente com base no que as ferramentas trouxeram. Sem evidência, a resposta diz que não encontrou a informação nos diários de Contagem e Betim desde setembro de 2026, sem completar com conhecimento próprio.
+
+## 8. Modelos
+
+- LLM: um modelo pequeno disponível no Vertex AI do projeto, escolhido depois de listar o que está habilitado. Fica atrás da interface `LLMClient`, e trocar de modelo é mudança de configuração.
+- Embeddings: um modelo multilíngue do Vertex AI, escolhido junto com o LLM. A dimensão do vetor vem dessa escolha.
+- Risco conhecido: modelos pequenos são mais fracos em tool calling. A mitigação é ter poucas ferramentas, schemas simples e descrições em português. Se os evals mostrarem acerto baixo, troca-se o modelo e o README registra a comparação.
+
+Decisão pendente, com dono: @euvhmac lista os modelos disponíveis assim que o billing do projeto estiver ativo e atualiza esta seção.
+
+## 9. Evals
+
+Pasta `evals/`, script Python que chama a API com `Accept: application/json` usando a chave `evals`.
+
+Casos em `evals/casos.yaml`, cerca de 30, em três tipos:
+
+- factual: a resposta precisa citar um diário de uma cidade e data esperadas e conter termos esperados;
+- agregação: perguntas de maior, menor, total ou contagem, que dependem de `consultar_licitacoes`. A resposta precisa conter o número esperado;
+- sem resposta: perguntas sobre algo que não está nos diários. O agente precisa dizer que não encontrou.
+
+As verificações são determinísticas (citação esperada presente, termo esperado presente, recusa presente). Isso deixa a nota reproduzível e barata.
+
+Métricas: acerto por tipo, taxa de citações válidas, taxa de recusa correta, tokens médios por pergunta.
+
+Mensagens com feedback negativo no app são revisadas e, quando fizer sentido, viram casos novos.
+
+## 10. Erros e testes (em revisão)
+
+Esta seção não foi discutida em conversa e precisa da aprovação dos dois.
+
+### Erros
+
+| Situação | Comportamento |
+|---|---|
+| Sem chave ou chave inválida | 401 |
+| Rate limit estourado | 429 com header `Retry-After` |
+| Conversa, mensagem ou trecho inexistente (ou de outro cliente) | 404 |
+| Pergunta vazia ou acima do limite | 422 |
+| LLM fora do ar ou com timeout | 503 em JSON. Em SSE, evento `error` e o stream fecha |
+| Agente atinge o teto de rodadas | responde com o que tem, sem erro |
+| Querido Diário fora do ar durante a ingestão | o job registra o erro e termina com falha. O Cloud Run Job tenta de novo e, se não der, o próximo dia recupera o período |
+| Extração com JSON inválido | uma nova tentativa, depois log e segue |
+
+Timeout total de uma pergunta: 60 segundos.
+
+### Testes
+
+- Backend: pytest com unitários para lógica pura e integração contra Postgres real no `docker compose`. O LLM é trocado por um cliente falso determinístico.
+- Frontend: Vitest para parsing do SSE e montagem das citações.
+- Contrato: um teste no backend compara o OpenAPI gerado pelo FastAPI com `contracts/openapi.yaml` e falha se divergirem.
+- Qualidade do agente: evals (seção 9), rodados manualmente antes de cada PR que mexe no agente ou no prompt.
+- CI no GitHub Actions: lint e testes do backend e do frontend em todo PR.
+
+## 11. Infra no GCP
+
+Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
+
+| Recurso | Quantidade | Uso |
+|---|---|---|
+| Projeto dedicado | 1 | isola custo e permissões |
+| Cloud SQL Postgres, menor instância, com pgvector | 1 | banco e busca vetorial. Único custo fixo |
+| Cloud Run, serviço `api` | 1 | FastAPI e agente |
+| Cloud Run, serviço `web` | 1 | Next.js com BFF |
+| Cloud Run, job `ingest` | 1 | ingestão diária |
+| Cloud Scheduler | 1 gatilho | dispara o job |
+| Secret Manager | 3 segredos | senha do banco, chave `web` para o BFF, chave do provedor se o modelo exigir |
+| Service accounts | 2 | `backend` (Cloud SQL, Vertex, segredos) e `web` (só o segredo da chave) |
+| Alerta de orçamento | 1 | avisos em 50%, 90% e 100% do orçamento mensal |
+
+O Artifact Registry é criado automaticamente pelo `gcloud run deploy --source`. O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC.
+
+Os serviços do Cloud Run rodam com `--max-instances=2` e escalam a zero.
+
+Ordem de criação: projeto, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, é criado quando a ingestão estiver pronta para rodar.
+
+Região: definida junto com a escolha do modelo (seção 8), porque o modelo pequeno precisa estar disponível nela.
+
+Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, bucket de storage, Redis, Pub/Sub, Terraform e domínio próprio.
+
+## 12. Decisões
+
+| Decisão | Motivo |
+|---|---|
+| Querido Diário em vez de scraping próprio | API aberta, texto já extraído, sem parser de PDF |
+| Contagem e Betim em vez de BH | BH sem coleta desde março de 2026 |
+| Agente com ferramentas em vez de RAG simples | RAG puro não ordena nem soma. A ferramenta SQL resolve perguntas de maior, menor e total |
+| SQL parametrizado em vez de text-to-SQL | segurança e previsibilidade |
+| Next.js com BFF em vez de SPA | o navegador não guarda segredo. A chave fica no servidor do Next |
+| API key Bearer por cliente em vez de JWT | quem chama são programas, não pessoas. É o modelo de Stripe e OpenAI. Trocar para JWT depois usa o mesmo header |
+| Histórico no servidor | front mais simples e log real para os evals |
+| Script `gcloud` em vez de Terraform | cabe no prazo. Terraform fica como próximo passo |

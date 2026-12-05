@@ -1,7 +1,28 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# node / next
 node_modules/
+.next/
+out/
 dist/
 build/
-.env
-.env.local
+*.tsbuildinfo
+next-env.d.ts
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# misc
 *.log
 .DS_Store
+.idea/
