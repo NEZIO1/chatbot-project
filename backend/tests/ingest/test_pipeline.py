@@ -527,6 +527,76 @@ def test_a_failing_llm_leaves_no_partial_gazette(db_session, gazette_api):
     assert count(db_session, Licitacao) == 0
 
 
+# Neighbouring chunks overlap by 400 characters, so one notice can come back from both of them.
+
+
+def run_two_chunk_gazette(db_session, gazette_api, first: str, second: str):
+    gazette_api.txt_override[gazette_api.txt_url(BETIM, "2026-11-26")] = two_candidate_chunks_text()
+    return run_ingest(
+        db_session,
+        gazette_api.client(),
+        FakeEmbedder(DIM),
+        [BETIM],
+        date(2026, 11, 26),
+        llm=FakeLLMClient([first, second]),
+    )
+
+
+def stored_licitacoes(session) -> list[Licitacao]:
+    return list(session.scalars(select(Licitacao).order_by(Licitacao.id)))
+
+
+def test_the_same_notice_from_two_neighbouring_chunks_is_stored_once(db_session, gazette_api):
+    again = ITEM_PREGAO.replace('"12/2026"', '" 12/2026 "')  # the model may add stray spaces
+
+    report = run_two_chunk_gazette(db_session, gazette_api, reply(ITEM_PREGAO), reply(again))
+
+    first_chunk = db_session.scalars(select(Chunk).order_by(Chunk.ordem)).first()
+    (row,) = stored_licitacoes(db_session)
+    assert report.licitacoes == 1
+    assert row.chunk_id == first_chunk.id  # the first occurrence is the one kept
+
+
+def test_the_same_notice_twice_in_one_answer_is_stored_once(db_session, gazette_api):
+    report = run_two_chunk_gazette(
+        db_session, gazette_api, reply(ITEM_PREGAO, ITEM_PREGAO), NO_LICITACOES
+    )
+
+    assert report.licitacoes == 1
+    assert len(stored_licitacoes(db_session)) == 1
+
+
+def test_same_numero_with_a_different_modalidade_is_kept_as_two(db_session, gazette_api):
+    dispensa = '{"modalidade": "dispensa", "numero": "12/2026", "objeto": "reforma"}'
+
+    report = run_two_chunk_gazette(db_session, gazette_api, reply(ITEM_PREGAO), reply(dispensa))
+
+    assert report.licitacoes == 2
+    assert [r.modalidade for r in stored_licitacoes(db_session)] == ["pregao", "dispensa"]
+
+
+def test_licitacoes_without_numero_are_never_merged(db_session, gazette_api):
+    report = run_two_chunk_gazette(
+        db_session, gazette_api, reply(ITEM_DISPENSA, ITEM_DISPENSA), reply(ITEM_DISPENSA)
+    )
+
+    assert report.licitacoes == 3
+    assert len(stored_licitacoes(db_session)) == 3
+
+
+def test_the_same_numero_in_two_different_gazettes_is_kept_in_both(db_session, gazette_api):
+    llm = FakeLLMClient([reply(ITEM_PREGAO)] * 2)
+
+    report = run_ingest(
+        db_session, gazette_api.client(), FakeEmbedder(DIM), [BETIM], date(2026, 11, 25), llm=llm
+    )
+
+    # Betim has two gazettes with the same text: dedupe works inside one gazette only.
+    assert report.novos == 2
+    assert len(stored_licitacoes(db_session)) == 2
+    assert len({r.diario_id for r in stored_licitacoes(db_session)}) == 2
+
+
 def test_run_incremental_passes_the_llm_through(db_session, gazette_api):
     llm = FakeLLMClient([reply(ITEM_PREGAO)] * 2)
 

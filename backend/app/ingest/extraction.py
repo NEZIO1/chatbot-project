@@ -131,6 +131,18 @@ def is_candidate(texto: str) -> bool:
     return any(keyword in normalized for keyword in CANDIDATE_KEYWORDS)
 
 
+def licitacao_key(item: LicitacaoExtraida) -> tuple[Modalidade, str] | None:
+    """Identity of a licitacao inside one gazette: (modalidade, numero), or None without a numero.
+
+    Neighbouring chunks overlap, so a short notice can be extracted from both. Two items with the
+    same key are the same notice. Without a numero there is nothing reliable to compare, so those
+    items are never merged. The numero is compared ignoring case and whitespace differences only.
+    """
+    if item.numero is None:
+        return None
+    return item.modalidade, " ".join(item.numero.casefold().split())
+
+
 def extract_licitacoes(
     llm: LLMClient, texto_chunk: str, chunk_id: uuid.UUID | None = None
 ) -> list[LicitacaoExtraida]:

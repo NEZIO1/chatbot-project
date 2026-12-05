@@ -11,6 +11,7 @@ from app.ingest.extraction import (
     Modalidade,
     extract_licitacoes,
     is_candidate,
+    licitacao_key,
 )
 from app.llm.fake import FakeLLMClient
 
@@ -255,3 +256,24 @@ def test_errors_that_are_not_bad_output_propagate():
 
     with pytest.raises(ConnectionError):
         extract_licitacoes(DownLLM(), CHUNK_TEXT)
+
+
+# --- licitacao_key (dedupe) --------------------------------------------------------------------
+
+
+def item(modalidade: str = "pregao", numero: str | None = "045/2026") -> LicitacaoExtraida:
+    return LicitacaoExtraida(modalidade=Modalidade(modalidade), numero=numero, objeto="obra")
+
+
+def test_the_key_ignores_case_and_surrounding_or_repeated_whitespace():
+    assert licitacao_key(item(numero="PE 12/2026")) == licitacao_key(item(numero="  pe   12/2026 "))
+    assert licitacao_key(item(numero="PE\n12/2026")) == licitacao_key(item(numero="pe 12/2026"))
+
+
+def test_the_key_tells_apart_numbers_and_modalidades():
+    assert licitacao_key(item(numero="12/2026")) != licitacao_key(item(numero="13/2026"))
+    assert licitacao_key(item("pregao")) != licitacao_key(item("dispensa"))
+
+
+def test_a_licitacao_without_numero_has_no_key():
+    assert licitacao_key(item(numero=None)) is None

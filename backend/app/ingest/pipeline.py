@@ -15,7 +15,7 @@ from app.db.models import Chunk, Diario, Licitacao
 from app.ingest.chunking import chunk_text
 from app.ingest.cleaning import clean_text
 from app.ingest.embeddings import Embedder
-from app.ingest.extraction import extract_licitacoes, is_candidate
+from app.ingest.extraction import Modalidade, extract_licitacoes, is_candidate, licitacao_key
 from app.ingest.querido_diario import Gazette, QueridoDiarioClient, QueridoDiarioError
 from app.llm.base import LLMClient
 
@@ -185,12 +185,22 @@ def _extract_licitacoes(session: Session, diario: Diario, llm: LLMClient) -> int
     Runs inside the gazette's transaction, so the gazette, its chunks and its licitacoes are stored
     together or not at all. Only candidate chunks reach the LLM. A chunk whose answer stays invalid
     after the retry is logged by `extract_licitacoes` and simply adds nothing.
+
+    Chunks overlap, so the same notice can come back from two neighbouring chunks. Within the
+    gazette, the first occurrence of each (modalidade, numero) is kept; items without a numero are
+    always kept (see `licitacao_key`).
     """
+    seen: set[tuple[Modalidade, str]] = set()
     stored = 0
     for chunk in diario.chunks:
         if not is_candidate(chunk.texto):
             continue
         for item in extract_licitacoes(llm, chunk.texto, chunk_id=chunk.id):
+            key = licitacao_key(item)
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
             session.add(
                 Licitacao(
                     chunk_id=chunk.id,

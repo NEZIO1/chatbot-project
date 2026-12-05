@@ -29,6 +29,23 @@ FAKE_EMBEDDINGS_WARNING = (
     "então a busca semântica não funciona com estes dados. O embedder real chega na tarefa A1."
 )
 
+# Task A1 plugs in the real Vertex embedder and LLM. Once they are configured, the guard below
+# (and the `--dev` flag) goes away: a deployed job then runs without any flag.
+FAKE_PROVIDERS_REFUSED = (
+    "Erro: os provedores reais de embedding e de LLM ainda não estão configurados (chegam na "
+    "tarefa A1). Rodar agora gravaria embeddings falsos e pularia a extração de licitações, e os "
+    "diários gravados assim não são refeitos nas próximas execuções (são pulados pelo hash). "
+    "Para desenvolvimento local, use --dev."
+)
+
+DevOption = Annotated[
+    bool,
+    typer.Option(
+        "--dev",
+        help="Permite rodar com embeddings falsos e sem extração de licitações. Só para dev.",
+    ),
+]
+
 NO_LLM_WARNING = (
     "AVISO: nenhum cliente LLM configurado, então a extração de licitações foi PULADA: nenhuma "
     "licitação será gravada. O cliente real chega na tarefa A1. Diários gravados agora não são "
@@ -61,9 +78,9 @@ def _build_llm(settings: Settings) -> LLMClient | None:
 
 
 @ingest_app.command("run")
-def run() -> None:
+def run(dev: DevOption = False) -> None:
     """Ingestão incremental: cada cidade recomeça alguns dias antes do último diário gravado."""
-    _execute(None)
+    _execute(None, dev)
 
 
 @ingest_app.command("backfill")
@@ -75,13 +92,19 @@ def backfill(
             help="Data inicial de publicação (AAAA-MM-DD). Diários já gravados são pulados.",
         ),
     ],
+    dev: DevOption = False,
 ) -> None:
     """Ingere todos os diários publicados desde uma data. Pode ser repetido sem duplicar nada."""
-    _execute(desde.date())
+    _execute(desde.date(), dev)
 
 
-def _execute(desde: date | None) -> None:
+def _execute(desde: date | None, dev: bool) -> None:
     """Run the pipeline. `desde=None` means incremental (see `run_incremental`)."""
+    if not dev:
+        # Only fake providers exist for now. Refuse before touching the API or the database: a
+        # scheduled job must never write fake embeddings that later runs would not redo.
+        typer.secho(FAKE_PROVIDERS_REFUSED, fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
