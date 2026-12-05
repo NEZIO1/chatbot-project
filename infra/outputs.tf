@@ -17,3 +17,23 @@ output "web_service_account_email" {
   description = "Email of the web service account (Next.js BFF)."
   value       = google_service_account.web.email
 }
+
+output "api_service_url" {
+  description = "Public URL of the Cloud Run api service. The pipeline calls GET /healthz on it as the smoke test."
+  value       = google_cloud_run_v2_service.api.uri
+}
+
+output "api_service_name" {
+  description = "Name of the Cloud Run api service."
+  value       = google_cloud_run_v2_service.api.name
+}
+
+output "migrate_job_name" {
+  description = "Name of the Cloud Run job that runs `alembic upgrade head`. The pipeline executes it after every apply."
+  value       = google_cloud_run_v2_job.jobs["migrate"].name
+}
+
+output "ingest_job_name" {
+  description = "Name of the Cloud Run job that runs the daily ingestion (triggered by Cloud Scheduler)."
+  value       = google_cloud_run_v2_job.jobs["ingest"].name
+}

@@ -1,0 +1,21 @@
+# Local environments and caches: the image builds its own venv from uv.lock.
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+
+# Secrets and local config never enter an image layer (Cloud Run injects them at runtime).
+.env
+.env.*
+
+# Not needed at runtime.
+tests
+docker-compose.yml
+Dockerfile
+.dockerignore
+CLAUDE.md
+.git
