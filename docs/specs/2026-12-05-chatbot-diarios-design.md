@@ -76,7 +76,7 @@ Contrato completo em `contracts/openapi.yaml`. Resumo:
 
 | Método e caminho | Descrição |
 |---|---|
-| `GET /healthz` | health check, sem autenticação |
+| `GET /health` | health check, sem autenticação |
 | `GET /v1/cidades` | cidades cobertas, quantidade de diários e data do último |
 | `POST /v1/conversas` | cria uma conversa |
 | `GET /v1/conversas/{conversa_id}` | conversa com todas as mensagens |
@@ -300,7 +300,7 @@ PR para master:  testes, lint e typecheck (back e front)
                  CodeQL
 merge na master: build das imagens (tag = SHA do commit) -> push no Artifact Registry
                  -> terraform apply em infra/ com as tags novas
-                 -> job migrate -> smoke test em /healthz
+                 -> job migrate -> smoke test em /health
 ```
 
 - O deploy roda no ambiente `hml` do GitHub. A homologação é o único ambiente do MVP.
@@ -334,6 +334,7 @@ Não fazem parte do MVP: load balancer, Cloud NAT, conector Serverless VPC Acces
 | Deploy contínuo para homologação no merge | cada merge vira uma versão testável no domínio, e o pipeline é parte do portfólio |
 | Workload Identity Federation com duas identidades | sem chave JSON para vazar, e PR não revisado não altera a nuvem |
 | `us-central1` | tem mapeamento de domínio gratuito no Cloud Run e boa oferta de modelos no Vertex |
+| Health check em `/health`, não `/healthz` | o Cloud Run reserva caminhos que terminam em "z" e responde 404 sem chamar o container. Descoberto no primeiro deploy |
 | Mapeamento de domínio do Cloud Run em vez de load balancer | gratuito. O load balancer tem custo fixo mensal |
 | VM `e2-micro` com Postgres em vez de Cloud SQL | custo próximo de US$ 0, contra cerca de US$ 9,40 por mês do Cloud SQL `db-f1-micro`, que cobra mesmo parado. Contrapartida aceita: backup, atualização do sistema e rede passam a ser nossos (`infra/DB.md`) |
 | Banco sem IP externo, imagem por repositório remoto do Artifact Registry | não existe endereço público para atacar. O custo é zero com ou sem IP: o Cloud Billing Catalog não cobra as primeiras 744 horas de IP por mês, por conta de billing |

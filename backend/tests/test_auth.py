@@ -170,8 +170,8 @@ def test_only_the_hash_is_stored(db_session: Session):
     assert key not in (stored.nome, stored.key_hash)
 
 
-def test_healthz_stays_public(client: TestClient):
-    assert client.get("/healthz").status_code == 200
+def test_health_stays_public(client: TestClient):
+    assert client.get("/health").status_code == 200
 
 
 def test_keys_never_reach_the_logs(
