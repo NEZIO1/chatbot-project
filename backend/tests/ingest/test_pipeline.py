@@ -1,3 +1,5 @@
+import copy
+import logging
 from datetime import date
 
 import pytest
@@ -13,7 +15,6 @@ from app.ingest.pipeline import (
     run_incremental,
     run_ingest,
 )
-from app.ingest.querido_diario import QueridoDiarioError
 
 CONTAGEM = "3118601"
 BETIM = "3106705"
@@ -124,25 +125,59 @@ def test_gazette_with_empty_text_is_stored_without_chunks(db_session, gazette_ap
     assert report.chunks == expected_chunks(gazette_api.betim_text)
 
 
-def test_download_failure_keeps_earlier_gazettes_and_the_next_run_resumes(db_session, gazette_api):
+def test_download_failure_keeps_earlier_gazettes_and_the_next_run_resumes(
+    db_session, gazette_api, caplog
+):
     failing = gazette_api.txt_url(CONTAGEM, "2026-11-26")
     gazette_api.txt_status[failing] = 503
     client = gazette_api.client()
     embedder = FakeEmbedder(DIM)
 
-    with pytest.raises(QueridoDiarioError, match=failing):
-        run_ingest(db_session, client, embedder, CIDADES, date(2026, 11, 25))
+    with caplog.at_level(logging.ERROR, logger="app.ingest.pipeline"):
+        report = run_ingest(db_session, client, embedder, CIDADES, date(2026, 11, 25))
 
-    # Each gazette has its own transaction: the first one survived, nothing partial of the second.
-    assert set(db_session.scalars(select(Diario.data))) == {date(2026, 11, 25)}
-    assert count(db_session, Diario) == 1
+    # Contagem stopped at its second gazette, Betim was ingested anyway.
+    assert report.cidades_com_falha == (CONTAGEM,)
+    assert report.novos == 3
+    stored = db_session.execute(select(Diario.cidade_ibge, Diario.data)).all()
+    assert sorted(stored) == [
+        (BETIM, date(2026, 11, 25)),
+        (BETIM, date(2026, 11, 26)),
+        (CONTAGEM, date(2026, 11, 25)),
+    ]
+    # The error names the city and the URL that failed.
+    assert any(CONTAGEM in r.getMessage() and failing in r.getMessage() for r in caplog.records)
 
     del gazette_api.txt_status[failing]
-    report = run_ingest(db_session, client, embedder, CIDADES, date(2026, 11, 25))
+    again = run_ingest(db_session, client, embedder, CIDADES, date(2026, 11, 25))
 
-    assert report.novos == 3
-    assert report.pulados == 1
+    assert again.cidades_com_falha == ()
+    assert again.novos == 1
+    assert again.pulados == 3
     assert count(db_session, Diario) == 4
+
+
+def test_a_failing_city_does_not_stop_the_others(db_session, gazette_api):
+    gazette_api.search_status[CONTAGEM] = 500  # the search itself fails, after the retries
+
+    report = run_ingest(
+        db_session, gazette_api.client(), FakeEmbedder(DIM), CIDADES, date(2026, 11, 25)
+    )
+
+    assert report.cidades_com_falha == (CONTAGEM,)
+    assert report.novos == 2
+    assert set(db_session.scalars(select(Diario.cidade_ibge))) == {BETIM}
+
+
+def test_failures_of_several_cities_are_all_reported(db_session, gazette_api):
+    gazette_api.search_status[CONTAGEM] = 500
+    gazette_api.search_status[BETIM] = 500
+
+    report = run_ingest(
+        db_session, gazette_api.client(), FakeEmbedder(DIM), CIDADES, date(2026, 11, 25)
+    )
+
+    assert report == IngestReport(cidades_com_falha=(CONTAGEM, BETIM))
 
 
 def test_embedding_failure_leaves_no_partial_gazette(db_session, gazette_api):
@@ -189,9 +224,9 @@ def test_embeddings_are_requested_in_batches(db_session, gazette_api, monkeypatc
 
 
 def test_report_addition():
-    total = IngestReport(1, 2, 3) + IngestReport(10, 20, 30)
+    total = IngestReport(1, 2, 3, ("a",)) + IngestReport(10, 20, 30, ("b",))
 
-    assert total == IngestReport(11, 22, 33)
+    assert total == IngestReport(11, 22, 33, ("a", "b"))
 
 
 # --- incremental run ---------------------------------------------------------------------------
@@ -213,17 +248,24 @@ def add_diario(session, ibge: str, day: date, hash_: str) -> None:
 def test_next_start_is_the_default_when_the_city_has_no_gazette(db_session):
     default = date(2026, 9, 1)
 
-    assert next_ingest_start(db_session, CONTAGEM, default) == default
+    assert next_ingest_start(db_session, CONTAGEM, default, janela_releitura_dias=7) == default
 
 
-def test_next_start_is_the_day_after_the_last_stored_gazette_of_that_city(db_session):
+def test_next_start_goes_back_by_the_window_from_the_last_stored_gazette_of_that_city(db_session):
     add_diario(db_session, CONTAGEM, date(2026, 11, 20), "a")
     add_diario(db_session, CONTAGEM, date(2026, 11, 25), "b")
     add_diario(db_session, BETIM, date(2026, 11, 10), "c")
     default = date(2026, 9, 1)
 
-    assert next_ingest_start(db_session, CONTAGEM, default) == date(2026, 11, 26)
-    assert next_ingest_start(db_session, BETIM, default) == date(2026, 11, 11)
+    assert next_ingest_start(db_session, CONTAGEM, default, 7) == date(2026, 11, 18)
+    assert next_ingest_start(db_session, BETIM, default, 7) == date(2026, 11, 3)
+    assert next_ingest_start(db_session, CONTAGEM, default, 0) == date(2026, 11, 25)
+
+
+def test_next_start_never_goes_before_the_default(db_session):
+    add_diario(db_session, CONTAGEM, date(2026, 9, 3), "a")
+
+    assert next_ingest_start(db_session, CONTAGEM, date(2026, 9, 1), 7) == date(2026, 9, 1)
 
 
 def test_run_incremental_resumes_each_city_from_its_own_last_gazette(db_session, gazette_api):
@@ -236,11 +278,12 @@ def test_run_incremental_resumes_each_city_from_its_own_last_gazette(db_session,
         FakeEmbedder(DIM),
         CIDADES,
         default_desde=date(2026, 11, 25),
+        janela_releitura_dias=7,
     )
 
-    # Contagem: only 11-26. Betim: 11-25 and 11-26 (the default start).
+    # Contagem: 11-25 is re-read and skipped by hash, 11-26 is new. Betim: both, from the default.
     assert report.novos == 3
-    assert report.pulados == 0
+    assert report.pulados == 1
     stored = db_session.execute(select(Diario.cidade_ibge, Diario.data)).all()
     assert sorted(stored) == [
         (BETIM, date(2026, 11, 25)),
@@ -250,11 +293,67 @@ def test_run_incremental_resumes_each_city_from_its_own_last_gazette(db_session,
     ]
 
 
+def add_late_gazette(gazette_api, ibge: str, day: str, hash_: str) -> None:
+    """A gazette of `day` that the API lists, with a txt_url that ends in `hash_.txt`."""
+    item = copy.deepcopy(next(i for i in gazette_api.items if i["territory_id"] == ibge))
+    item["date"] = day
+    item["txt_url"] = f"https://data.queridodiario.ok.org.br/{ibge}/{day}/{hash_}.txt"
+    gazette_api.items.append(item)
+
+
+def test_run_incremental_picks_up_a_gazette_published_late(db_session, gazette_api):
+    # Real case: the Contagem gazette of 2026-11-26 was scraped on 2026-12-02, after the one of
+    # 2026-11-27 (scraped on 2026-11-29). With 11-27 already stored, 11-26 must still come in.
+    hash_1127 = "8ef5ecfe2cfd6c358958e44c39d3bb0ee5854547"
+    add_late_gazette(gazette_api, CONTAGEM, "2026-11-27", hash_1127)
+    add_diario(db_session, CONTAGEM, date(2026, 11, 27), hash_1127)
+    client = gazette_api.client()
+    fetched: list[str] = []
+    original_fetch = client.fetch_text
+    client.fetch_text = lambda gazette: fetched.append(gazette.hash) or original_fetch(gazette)
+
+    report = run_incremental(
+        db_session,
+        client,
+        FakeEmbedder(DIM),
+        [CONTAGEM],
+        default_desde=date(2026, 9, 1),
+        janela_releitura_dias=1,  # starts on 11-26
+    )
+
+    assert report.novos == 1
+    assert report.pulados == 1
+    assert set(db_session.scalars(select(Diario.data))) == {date(2026, 11, 26), date(2026, 11, 27)}
+    # The gazette already stored is skipped by hash before its text is downloaded.
+    assert fetched == ["9dc5f33946be745c39c525fb59d0ed5625e4816c"]
+    assert hash_1127 not in " ".join(gazette_api.txt_requests)
+
+
 def test_run_incremental_is_a_noop_when_up_to_date(db_session, gazette_api):
     client = gazette_api.client()
     embedder = FakeEmbedder(DIM)
-    run_incremental(db_session, client, embedder, CIDADES, default_desde=date(2026, 11, 25))
+    kwargs = {"default_desde": date(2026, 11, 25), "janela_releitura_dias": 7}
+    run_incremental(db_session, client, embedder, CIDADES, **kwargs)
+    downloads = len(gazette_api.txt_requests)
 
-    again = run_incremental(db_session, client, embedder, CIDADES, default_desde=date(2026, 11, 25))
+    again = run_incremental(db_session, client, embedder, CIDADES, **kwargs)
 
-    assert again == IngestReport(novos=0, pulados=0, chunks=0)
+    # The window makes it re-read the 4 gazettes; all are skipped by hash, none is downloaded.
+    assert again == IngestReport(novos=0, pulados=4, chunks=0)
+    assert len(gazette_api.txt_requests) == downloads
+
+
+def test_run_incremental_keeps_going_when_a_city_fails(db_session, gazette_api):
+    gazette_api.search_status[CONTAGEM] = 502
+
+    report = run_incremental(
+        db_session,
+        gazette_api.client(),
+        FakeEmbedder(DIM),
+        CIDADES,
+        default_desde=date(2026, 11, 25),
+        janela_releitura_dias=7,
+    )
+
+    assert report.cidades_com_falha == (CONTAGEM,)
+    assert report.novos == 2

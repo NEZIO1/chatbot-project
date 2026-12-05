@@ -13,6 +13,7 @@ def test_settings_defaults(test_database_url: str):
     assert settings.querido_diario_base_url == "https://api.queridodiario.org.br"
     assert settings.cidades_ibge == ["3118601", "3106705"]
     assert settings.ingest_desde == date(2026, 9, 1)
+    assert settings.ingest_janela_releitura_dias == 7
     assert settings.embedding_dim == 768
     assert settings.rate_limit_por_minuto == 10
     assert settings.max_caracteres_pergunta == 1000

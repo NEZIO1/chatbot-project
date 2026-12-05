@@ -55,7 +55,7 @@ def test_backfill_requires_a_valid_date(wired_cli):
     assert runner.invoke(ingest_app, ["backfill", "--desde", "25/11/2026"]).exit_code != 0
 
 
-def test_run_starts_from_the_configured_date_then_from_the_last_gazette(
+def test_run_starts_from_the_configured_date_then_re_reads_the_recent_days(
     wired_cli, db_session, monkeypatch
 ):
     monkeypatch.setenv("INGEST_DESDE", "2026-11-26")
@@ -67,15 +67,39 @@ def test_run_starts_from_the_configured_date_then_from_the_last_gazette(
     assert first.exit_code == 0, first.output
     assert "2 novos" in first.output
     assert second.exit_code == 0, second.output
-    assert "0 novos" in second.output
+    # The re-read window brings the 2 stored gazettes back, and they are skipped by hash.
+    assert "0 novos, 2 pulados" in second.output
     assert set(db_session.scalars(select(Diario.data))) == {date(2026, 11, 26)}
 
 
-def test_fetch_failure_exits_with_error_and_names_the_url(wired_cli, db_session):
-    failing = wired_cli.txt_url("3118601", "2026-11-25")
-    wired_cli.txt_status[failing] = 500
+def test_run_uses_the_window_from_the_settings(wired_cli, db_session, monkeypatch):
+    runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-26"])  # stores 11-26 of both cities
+    monkeypatch.setenv("INGEST_DESDE", "2026-11-01")
+    monkeypatch.setenv("INGEST_JANELA_RELEITURA_DIAS", "1")  # re-reads from 11-25
+    get_settings.cache_clear()
+
+    result = runner.invoke(ingest_app, ["run"])
+
+    assert result.exit_code == 0, result.output
+    assert "2 novos, 2 pulados" in result.output  # the two gazettes of 11-25 are new
+
+
+def test_a_failing_city_does_not_stop_the_others_and_the_exit_code_is_1(wired_cli, db_session):
+    wired_cli.search_status["3118601"] = 500
 
     result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-25"])
 
     assert result.exit_code == 1
-    assert failing in result.output
+    assert "2 novos" in result.output  # Betim was ingested
+    assert "Cidades com falha: 3118601" in result.output  # and only the failed city is named
+    assert set(db_session.scalars(select(Diario.cidade_ibge))) == {"3106705"}
+
+
+def test_run_also_fails_with_exit_code_1_when_a_city_fails(wired_cli, db_session):
+    wired_cli.search_status["3106705"] = 503
+
+    result = runner.invoke(ingest_app, ["run"])
+
+    assert result.exit_code == 1
+    assert "Cidades com falha: 3106705" in result.output
+    assert set(db_session.scalars(select(Diario.cidade_ibge))) == {"3118601"}

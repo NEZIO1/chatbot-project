@@ -15,10 +15,10 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 @pytest.fixture(scope="session")
 def contagem_txt() -> str:
-    """A real Contagem gazette (2026-11-25), cut to a few KB.
+    """A real Contagem gazette (2026-11-25), cut to ~22 KB: page 1 whole, then the top of 23 pages.
 
-    It keeps three pages' worth of the digital-signature paragraph that Contagem repeats on every
-    page, which is what `clean_text` has to remove.
+    It keeps 24 copies of the digital-signature paragraph that Contagem repeats on every page,
+    which is what `clean_text` has to remove (its threshold is 20 repetitions).
     """
     return (FIXTURES_DIR / "contagem_2026-11-25_trimmed.txt").read_text(encoding="utf-8")
 
@@ -53,6 +53,8 @@ class GazetteAPIStub:
         self.requests: list[httpx.Request] = []
         # txt_url -> status code to answer with instead of the text.
         self.txt_status: dict[str, int] = {}
+        # IBGE code -> status code to answer GET /gazettes with, to simulate a city that fails.
+        self.search_status: dict[str, int] = {}
         self.txt_override: dict[str, str] = {}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -63,6 +65,9 @@ class GazetteAPIStub:
 
     def _search(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
+        for ibge in params.get_list("territory_ids"):
+            if ibge in self.search_status:
+                return httpx.Response(self.search_status[ibge])
         selected = [
             item
             for item in self.items

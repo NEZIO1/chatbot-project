@@ -12,7 +12,7 @@ from app.db.models import Chunk, Diario
 from app.ingest.chunking import chunk_text
 from app.ingest.cleaning import clean_text
 from app.ingest.embeddings import Embedder
-from app.ingest.querido_diario import Gazette, QueridoDiarioClient
+from app.ingest.querido_diario import Gazette, QueridoDiarioClient, QueridoDiarioError
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +30,14 @@ class IngestReport:
     novos: int = 0  # gazettes stored
     pulados: int = 0  # gazettes ignored: already stored (same hash) or without text
     chunks: int = 0  # chunks stored
+    cidades_com_falha: tuple[str, ...] = ()  # IBGE codes of the cities that stopped on an error
 
     def __add__(self, other: "IngestReport") -> "IngestReport":
         return IngestReport(
             novos=self.novos + other.novos,
             pulados=self.pulados + other.pulados,
             chunks=self.chunks + other.chunks,
+            cidades_com_falha=self.cidades_com_falha + other.cidades_com_falha,
         )
 
 
@@ -50,28 +52,47 @@ def run_ingest(
 
     Idempotent: the natural key of a gazette is its `hash`, so a second run over the same period
     finds every gazette already stored and writes nothing (it does not even download the text).
-    Each gazette is saved in its own transaction, together with its chunks and embeddings. If a
-    download or the embedding fails, the error propagates, the gazettes already saved stay saved,
-    and the failed one leaves no trace. Gazettes come oldest first, so what is stored is always a
-    contiguous prefix of the period and the next run can simply continue from there.
+    Each gazette is saved in its own transaction, together with its chunks and embeddings.
+
+    A city whose Querido Diario requests keep failing (after the client's retries) is logged with
+    its IBGE code and left in `IngestReport.cidades_com_falha`, and the next city goes on. What was
+    saved before the failure stays saved and the failed gazette leaves no trace. Gazettes come
+    oldest first, so what is stored is always a contiguous prefix of the period. Any other error
+    (embedding service, database) is not specific to a city and propagates.
     """
     report = IngestReport()
     for cidade in cidades:
-        for gazette in client.iter_gazettes(cidade, desde):
-            report += _ingest_gazette(session, client, embedder, gazette)
+        try:
+            for gazette in client.iter_gazettes(cidade, desde):
+                report += _ingest_gazette(session, client, embedder, gazette)
+        except QueridoDiarioError as exc:
+            logger.error("City %s failed, going on with the next one: %s", cidade, exc)
+            report += IngestReport(cidades_com_falha=(cidade,))
     logger.info(
-        "Ingestion finished: %d new, %d skipped, %d chunks",
+        "Ingestion finished: %d new, %d skipped, %d chunks, %d failed cities",
         report.novos,
         report.pulados,
         report.chunks,
+        len(report.cidades_com_falha),
     )
     return report
 
 
-def next_ingest_start(session: Session, cidade_ibge: str, default: date) -> date:
-    """Day after the latest gazette stored for the city, or `default` if there is none."""
+def next_ingest_start(
+    session: Session, cidade_ibge: str, default: date, janela_releitura_dias: int
+) -> date:
+    """First day an incremental run asks for: `janela_releitura_dias` before the last stored one.
+
+    A gazette can reach the Querido Diario after newer ones. Real case: the Contagem gazette dated
+    2026-11-26 was scraped on 2026-12-02, after the one dated 2026-11-27 (scraped on 2026-11-29).
+    Starting right after the last stored date would never pick it up. Re-reading a few days costs
+    only a listing request, since gazettes already stored are skipped by hash before any text is
+    downloaded. Never earlier than `default`, which is also the start for a city with no gazette.
+    """
     last = session.scalar(select(func.max(Diario.data)).where(Diario.cidade_ibge == cidade_ibge))
-    return default if last is None else last + timedelta(days=1)
+    if last is None:
+        return default
+    return max(default, last - timedelta(days=janela_releitura_dias))
 
 
 def run_incremental(
@@ -80,11 +101,12 @@ def run_incremental(
     embedder: Embedder,
     cidades: Sequence[str],
     default_desde: date,
+    janela_releitura_dias: int,
 ) -> IngestReport:
-    """`ingest run`: each city continues from where its own last stored gazette stopped."""
+    """`ingest run`: each city restarts a few days before its own last stored gazette."""
     report = IngestReport()
     for cidade in cidades:
-        desde = next_ingest_start(session, cidade, default_desde)
+        desde = next_ingest_start(session, cidade, default_desde, janela_releitura_dias)
         logger.info("City %s: ingesting since %s", cidade, desde)
         report += run_ingest(session, client, embedder, [cidade], desde)
     return report

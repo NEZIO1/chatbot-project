@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # IBGE codes: Contagem (3118601) and Betim (3106705).
     cidades_ibge: list[str] = ["3118601", "3106705"]
     ingest_desde: date = date(2026, 9, 1)
+    # `ingest run` re-reads this many days before the last stored gazette of each city, because
+    # the source sometimes publishes a gazette late (see app/ingest/pipeline.py).
+    ingest_janela_releitura_dias: int = 7
     embedding_dim: int = 768
 
     rate_limit_por_minuto: int = 10

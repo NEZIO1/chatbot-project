@@ -17,7 +17,7 @@ from app.config import Settings, get_settings
 from app.db.session import SessionLocal
 from app.ingest.embeddings import Embedder, FakeEmbedder
 from app.ingest.pipeline import IngestReport, run_incremental, run_ingest
-from app.ingest.querido_diario import QueridoDiarioClient, QueridoDiarioError
+from app.ingest.querido_diario import QueridoDiarioClient
 
 ingest_app = typer.Typer(
     help="Ingestão dos diários oficiais (Querido Diário) no banco.", no_args_is_help=True
@@ -47,7 +47,7 @@ def _build_embedder(settings: Settings) -> Embedder:
 
 @ingest_app.command("run")
 def run() -> None:
-    """Ingestão incremental: cada cidade continua do dia seguinte ao último diário gravado."""
+    """Ingestão incremental: cada cidade recomeça alguns dias antes do último diário gravado."""
     _execute(None)
 
 
@@ -66,26 +66,35 @@ def backfill(
 
 
 def _execute(desde: date | None) -> None:
-    """Run the pipeline. `desde=None` means incremental, starting from each city's last gazette."""
+    """Run the pipeline. `desde=None` means incremental (see `run_incremental`)."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per request is noise
     settings = get_settings()
     embedder = _build_embedder(settings)
-    try:
-        with _open_session() as session, _build_client(settings) as client:
-            if desde is None:
-                report = run_incremental(
-                    session, client, embedder, settings.cidades_ibge, settings.ingest_desde
-                )
-            else:
-                report = run_ingest(session, client, embedder, settings.cidades_ibge, desde)
-    except QueridoDiarioError as exc:
-        # Gazettes saved before the failure stay saved; the next run continues from there.
-        typer.secho(f"Erro na coleta: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(1) from exc
+    with _open_session() as session, _build_client(settings) as client:
+        if desde is None:
+            report = run_incremental(
+                session,
+                client,
+                embedder,
+                settings.cidades_ibge,
+                settings.ingest_desde,
+                settings.ingest_janela_releitura_dias,
+            )
+        else:
+            report = run_ingest(session, client, embedder, settings.cidades_ibge, desde)
     _print_report(report)
+    if report.cidades_com_falha:
+        # Gazettes saved before the failure stay saved; the next run picks up from there. The exit
+        # code is what marks the Cloud Run job as failed.
+        typer.secho(
+            f"Cidades com falha: {', '.join(report.cidades_com_falha)} (detalhes no log).",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1)
 
 
 def _print_report(report: IngestReport) -> None:
