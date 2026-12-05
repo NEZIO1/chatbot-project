@@ -18,6 +18,7 @@ from app.db.session import SessionLocal
 from app.ingest.embeddings import Embedder, FakeEmbedder
 from app.ingest.pipeline import IngestReport, run_incremental, run_ingest
 from app.ingest.querido_diario import QueridoDiarioClient
+from app.llm.base import LLMClient
 
 ingest_app = typer.Typer(
     help="Ingestão dos diários oficiais (Querido Diário) no banco.", no_args_is_help=True
@@ -26,6 +27,13 @@ ingest_app = typer.Typer(
 FAKE_EMBEDDINGS_WARNING = (
     "AVISO: usando FakeEmbedder. Os embeddings gravados são FALSOS (vetores sem significado), "
     "então a busca semântica não funciona com estes dados. O embedder real chega na tarefa A1."
+)
+
+NO_LLM_WARNING = (
+    "AVISO: nenhum cliente LLM configurado, então a extração de licitações foi PULADA: nenhuma "
+    "licitação será gravada. O cliente real chega na tarefa A1. Diários gravados agora não são "
+    "reprocessados nas próximas execuções (são pulados pelo hash), então ficam sem licitações "
+    "até haver um reprocessamento."
 )
 
 
@@ -43,6 +51,13 @@ def _build_embedder(settings: Settings) -> Embedder:
     # Replace with the real embedder when task A1 lands; nothing else in this module changes.
     typer.secho(FAKE_EMBEDDINGS_WARNING, fg=typer.colors.YELLOW, err=True)
     return FakeEmbedder(settings.embedding_dim)
+
+
+def _build_llm(settings: Settings) -> LLMClient | None:
+    # No real provider until task A1: without a client the pipeline skips the extraction. Replace
+    # this with the real adapter when A1 lands; nothing else in this module changes.
+    typer.secho(NO_LLM_WARNING, fg=typer.colors.YELLOW, err=True)
+    return None
 
 
 @ingest_app.command("run")
@@ -73,6 +88,7 @@ def _execute(desde: date | None) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per request is noise
     settings = get_settings()
     embedder = _build_embedder(settings)
+    llm = _build_llm(settings)
     with _open_session() as session, _build_client(settings) as client:
         if desde is None:
             report = run_incremental(
@@ -82,9 +98,10 @@ def _execute(desde: date | None) -> None:
                 settings.cidades_ibge,
                 settings.ingest_desde,
                 settings.ingest_janela_releitura_dias,
+                llm=llm,
             )
         else:
-            report = run_ingest(session, client, embedder, settings.cidades_ibge, desde)
+            report = run_ingest(session, client, embedder, settings.cidades_ibge, desde, llm=llm)
     _print_report(report)
     if report.cidades_com_falha:
         # Gazettes saved before the failure stay saved; the next run picks up from there. The exit
@@ -100,5 +117,5 @@ def _execute(desde: date | None) -> None:
 def _print_report(report: IngestReport) -> None:
     typer.echo(
         f"Ingestão concluída: {report.novos} novos, {report.pulados} pulados, "
-        f"{report.chunks} chunks."
+        f"{report.chunks} chunks, {report.licitacoes} licitações."
     )

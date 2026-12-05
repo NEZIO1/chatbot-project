@@ -6,9 +6,13 @@ from sqlalchemy import func, select
 from typer.testing import CliRunner
 
 from app.config import get_settings
-from app.db.models import Diario
+from app.db.models import Diario, Licitacao
 from app.ingest import cli
+from app.ingest.chunking import chunk_text
+from app.ingest.cleaning import clean_text
 from app.ingest.cli import ingest_app
+from app.ingest.extraction import is_candidate
+from app.llm.fake import FakeLLMClient
 
 runner = CliRunner()
 
@@ -103,3 +107,37 @@ def test_run_also_fails_with_exit_code_1_when_a_city_fails(wired_cli, db_session
     assert result.exit_code == 1
     assert "Cidades com falha: 3106705" in result.output
     assert set(db_session.scalars(select(Diario.cidade_ibge))) == {"3118601"}
+
+
+def test_without_an_llm_client_the_command_warns_once_and_stores_no_licitacoes(
+    wired_cli, db_session
+):
+    result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-25"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.count("extração de licitações foi PULADA") == 1
+    assert "0 licitações" in result.output
+    assert db_session.scalar(select(func.count()).select_from(Licitacao)) == 0
+    assert stored_count(db_session) == 4  # the gazettes are stored anyway
+
+
+def test_the_llm_client_goes_to_the_pipeline_and_the_report_counts_licitacoes(
+    wired_cli, db_session, monkeypatch, contagem_txt
+):
+    # --desde 2026-11-26: one Contagem gazette (the real excerpt) and one Betim gazette.
+    candidates = sum(
+        is_candidate(chunk)
+        for text in (contagem_txt, wired_cli.betim_text)
+        for chunk in chunk_text(clean_text(text))
+    )
+    item = '{"modalidade": "pregao", "objeto": "material escolar"}'
+    llm = FakeLLMClient(['{"licitacoes": [' + item + "]}"] * candidates)
+    monkeypatch.setattr(cli, "_build_llm", lambda settings: llm)
+
+    result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-26"])
+
+    assert result.exit_code == 0, result.output
+    assert "PULADA" not in result.output
+    assert f"{candidates} licitações" in result.output
+    assert len(llm.calls) == candidates
+    assert db_session.scalar(select(func.count()).select_from(Licitacao)) == candidates
