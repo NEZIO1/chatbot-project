@@ -13,9 +13,21 @@ Antes de qualquer tarefa, leia a spec: `docs/specs/2026-12-05-chatbot-diarios-de
 | `backend/app/agent/` | os dois, em par | agente, ferramentas, prompt |
 | `evals/` | os dois, em par | Python, chama a API como cliente |
 | `contracts/openapi.yaml` | os dois | contrato REST entre front e back |
-| `infra/` | @euvhmac | scripts `gcloud` |
+| `infra/` | @euvhmac | Terraform |
 
 Cada pasta tem um `CLAUDE.md` próprio com as convenções daquele lado.
+
+## Processo: SDD simples
+
+O projeto segue um Spec-Driven Development enxuto, em três peças:
+
+1. Spec (`docs/specs/`): o que construir e por quê. Muda por PR, como código.
+2. Plano (`docs/plans/`): tarefas numeradas, cada uma com dono, arquivos, critérios de aceite e comando de verificação.
+3. Tarefa: uma branch, implementação com testes, um PR. A tarefa está pronta quando todos os critérios de aceite passam e o comando de verificação mostra a saída esperada.
+
+Não use as skills do plugin superpowers neste projeto (brainstorming, writing-plans, executing-plans, subagent-driven-development e afins). O processo é este acima, mais leve de propósito, para gastar menos token e andar mais rápido.
+
+Se durante uma tarefa aparecer algo que a spec não cobre, pare e pergunte. Não decida escopo sozinho.
 
 ## Regras que valem para os dois agentes
 

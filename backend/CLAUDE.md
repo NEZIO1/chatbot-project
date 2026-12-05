@@ -2,6 +2,10 @@
 
 API REST em FastAPI, pipeline de ingestão e o agente. Dono: @euvhmac. O agente (`app/agent/`) é feito em par pelos dois.
 
+## Como as tarefas do backend são executadas
+
+As tarefas do plano marcadas com dono @euvhmac são delegadas a subagentes: modelo Sonnet, esforço `xhigh`, um subagente por tarefa. O briefing é o texto da tarefa no plano mais as seções da spec que ela cita. A sessão principal revisa o diff, roda o comando de verificação e só então abre o PR. Tarefas feitas em par (agente e evals) não são delegadas.
+
 ## Stack
 
 - Python 3.12 gerenciado com `uv`. Nunca use `pip install` direto: `uv add <pacote>`.

@@ -16,14 +16,14 @@ O projeto é peça de portfólio para vaga de AI Engineer. Por isso, além de fu
 
 ### Critério de pronto do MVP
 
-1. O app web está no ar com URL pública.
+1. O app web está no ar em `https://chatbot.hml.vhmac.com` e a API em `https://api.chatbot.hml.vhmac.com`, publicados automaticamente a cada merge na `master`.
 2. A API está documentada em `/docs` e a collection importa no Postman a partir de `/openapi.json`.
 3. A ingestão roda sozinha uma vez por dia.
 4. Os evals rodam com um comando e os números estão no README.
 
 ### Fora do escopo do MVP
 
-Login de usuário final, alertas por e-mail, outras cidades, app mobile, Terraform, domínio próprio. Ficam no README como próximos passos.
+Login de usuário final, alertas por e-mail, outras cidades, app mobile, ambiente de produção separado (o MVP tem só homologação). Ficam no README como próximos passos.
 
 ## 2. Fonte de dados
 
@@ -167,7 +167,7 @@ O agente responde somente com base no que as ferramentas trouxeram. Sem evidênc
 - Embeddings: um modelo multilíngue do Vertex AI, escolhido junto com o LLM. A dimensão do vetor vem dessa escolha.
 - Risco conhecido: modelos pequenos são mais fracos em tool calling. A mitigação é ter poucas ferramentas, schemas simples e descrições em português. Se os evals mostrarem acerto baixo, troca-se o modelo e o README registra a comparação.
 
-Decisão pendente, com dono: @euvhmac lista os modelos disponíveis assim que o billing do projeto estiver ativo e atualiza esta seção.
+Região: `us-central1` (ver seção 11). Decisão pendente, com dono: @euvhmac lista os modelos disponíveis nessa região assim que o billing do projeto estiver ativo e atualiza esta seção.
 
 ## 9. Evals
 
@@ -210,7 +210,7 @@ Timeout total de uma pergunta: 60 segundos.
 - Frontend: Vitest para parsing do SSE e montagem das citações.
 - Contrato: um teste no backend compara o OpenAPI gerado pelo FastAPI com `contracts/openapi.yaml` e falha se divergirem.
 - Qualidade do agente: evals (seção 9), rodados manualmente antes de cada PR que mexe no agente ou no prompt.
-- CI no GitHub Actions: lint e testes do backend e do frontend em todo PR.
+- CI no GitHub Actions em todo PR: lint, typecheck e testes do backend e do frontend, validação e `plan` do Terraform, e análise de segurança com CodeQL (seção 11, "CI/CD").
 
 ## 11. Infra no GCP
 
@@ -222,21 +222,59 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Cloud SQL Postgres, menor instância, com pgvector | 1 | banco e busca vetorial. Único custo fixo |
 | Cloud Run, serviço `api` | 1 | FastAPI e agente |
 | Cloud Run, serviço `web` | 1 | Next.js com BFF |
-| Cloud Run, job `ingest` | 1 | ingestão diária |
+| Cloud Run, jobs `ingest` e `migrate` | 2 | ingestão diária e migrações do banco a cada deploy |
 | Cloud Scheduler | 1 gatilho | dispara o job |
-| Secret Manager | 3 segredos | senha do banco, chave `web` para o BFF, chave do provedor se o modelo exigir |
+| Secret Manager | 2 segredos | URL do banco com a senha (`database-url`) e chave `web` do BFF (`api-key-web`). Um terceiro só se o modelo escolhido exigir chave própria |
 | Service accounts | 2 | `backend` (Cloud SQL, Vertex, segredos) e `web` (só o segredo da chave) |
 | Alerta de orçamento | 1 | avisos em 50%, 90% e 100% do orçamento mensal |
+| Artifact Registry | 1 repositório | imagens Docker da `api` e do `web` |
+| Bucket no Cloud Storage | 1 | estado remoto do Terraform, com versionamento e acesso público bloqueado |
+| Workload Identity Federation | 1 pool + 1 provider | o GitHub Actions entra no GCP sem chave JSON |
+| Service accounts do CI | 2 | `github-planner` (leitura, usada nos PRs) e `github-deployer` (escrita, só na `master`) |
+| Mapeamento de domínio do Cloud Run | 2 | `chatbot.hml.vhmac.com` (web) e `api.chatbot.hml.vhmac.com` (api) |
+| Registros DNS na Hostinger | 2 CNAME | apontam os subdomínios para o Google (a verificação do domínio é manual, ver "Domínio") |
 
-O Artifact Registry é criado automaticamente pelo `gcloud run deploy --source`. O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC.
+O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
 
-Os serviços do Cloud Run rodam com `--max-instances=2` e escalam a zero.
+### Terraform
 
-Ordem de criação: projeto, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, é criado quando a ingestão estiver pronta para rodar.
+Toda a infra é declarada em Terraform, em `infra/`. Nenhum recurso é criado pelo console ou por `gcloud` solto, para que o projeto inteiro possa ser recriado do zero e cada mudança de infra passe por PR.
 
-Região: definida junto com a escolha do modelo (seção 8), porque o modelo pequeno precisa estar disponível nela.
+- `infra/bootstrap/`: projeto, vínculo com o billing, bucket do estado, alerta de orçamento e as identidades do GitHub Actions. Roda uma vez, com estado local, que depois é migrado para o bucket que ele mesmo criou (prefixo `bootstrap`).
+- `infra/`: o resto (APIs, Artifact Registry, service accounts, segredos, Cloud SQL, Cloud Run, Scheduler), com estado remoto no bucket (prefixo `infra`). É a camada que o CI aplica.
+- `infra/dominio/`: registros DNS na Hostinger (provider `hostinger/hostinger`) e mapeamentos de domínio do Cloud Run. Aplicada só localmente por @euvhmac, porque o token da Hostinger controla o domínio inteiro, inclusive o e-mail, e não pode virar segredo de um repositório de outra pessoa. Esses registros quase nunca mudam.
+- Arquivos planos por assunto (`sql.tf`, `run.tf`, `iam.tf`...), sem módulos próprios. Com um ambiente só, módulo é abstração sem uso.
+- A senha do banco é gerada pelo Terraform (`random_password`) e gravada no Secret Manager. Ela também fica no estado, que por isso mora num bucket privado e versionado. As API keys não passam pelo Terraform: o Terraform cria o segredo vazio e o valor é gravado depois, pelo comando de criação de chave.
+- `infra/bootstrap/` e `infra/dominio/` são aplicadas por @euvhmac na máquina dele, sempre depois de um `plan` revisado. `infra/` é aplicada pelo CI no merge.
 
-Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, bucket de storage, Redis, Pub/Sub, Terraform e domínio próprio.
+### CI/CD
+
+GitHub Actions, com o GCP acessado por Workload Identity Federation (sem chave JSON).
+
+```
+PR para master:  testes, lint e typecheck (back e front)
+                 terraform fmt, validate e plan (o plan vira comentário no PR)
+                 CodeQL
+merge na master: build das imagens (tag = SHA do commit) -> push no Artifact Registry
+                 -> terraform apply em infra/ com as tags novas
+                 -> job migrate -> smoke test em /healthz
+```
+
+- O deploy roda no ambiente `hml` do GitHub. A homologação é o único ambiente do MVP.
+- Duas identidades. Nos PRs, o CI usa `github-planner`, que só lê. Assim, código de um PR ainda não revisado não consegue alterar a nuvem. Na `master`, usa `github-deployer`, que escreve, e o provider do Workload Identity só aceita essa identidade quando o ref é `refs/heads/master`.
+- Consequência: quem faz merge na `master` muda a infra. Proteção da `master` com review obrigatório é requisito de segurança, não só boa prática.
+- O `github-planner` lê o estado, e o estado contém a senha do banco. Num repositório de duas pessoas, isso é aceitável e fica registrado aqui.
+- As variáveis do Actions (provider do Workload Identity, e-mails das service accounts, projeto, bucket do estado) não são segredos e ficam como variáveis do repositório, cadastradas pelo dono do repo.
+
+### Domínio
+
+- Região `us-central1`, uma das que têm mapeamento de domínio nativo e gratuito no Cloud Run. São Paulo não tem. O mapeamento ainda é recurso em preview, e o risco foi aceito para não pagar um load balancer.
+- Domínio `vhmac.com`, com DNS na Hostinger. O Terraform cria um CNAME por subdomínio apontando para o Google.
+- A verificação de propriedade no Google Search Console é feita à mão, de preferência por CNAME. O provider da Hostinger, ao remover um registro, apaga todos os registros de mesmo nome e tipo e recria os outros numa segunda chamada. Um TXT gerenciado na raiz poria nesse caminho o SPF do e-mail do domínio.
+
+Ordem de criação: bootstrap, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, entra quando a ingestão estiver pronta para rodar. O domínio entra depois que os serviços do Cloud Run existirem.
+
+Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, Redis, Pub/Sub e ambiente de produção.
 
 ## 12. Decisões
 
@@ -249,4 +287,9 @@ Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, bucket de storage
 | Next.js com BFF em vez de SPA | o navegador não guarda segredo. A chave fica no servidor do Next |
 | API key Bearer por cliente em vez de JWT | quem chama são programas, não pessoas. É o modelo de Stripe e OpenAI. Trocar para JWT depois usa o mesmo header |
 | Histórico no servidor | front mais simples e log real para os evals |
-| Script `gcloud` em vez de Terraform | cabe no prazo. Terraform fica como próximo passo |
+| Terraform para toda a infra | infra reproduzível e revisada em PR. Custa algumas horas a mais que um script `gcloud`, e a dupla aceitou esse custo |
+| Deploy contínuo para homologação no merge | cada merge vira uma versão testável no domínio, e o pipeline é parte do portfólio |
+| Workload Identity Federation com duas identidades | sem chave JSON para vazar, e PR não revisado não altera a nuvem |
+| `us-central1` | tem mapeamento de domínio gratuito no Cloud Run e boa oferta de modelos no Vertex |
+| Mapeamento de domínio do Cloud Run em vez de load balancer | gratuito. O load balancer tem custo fixo mensal |
+| DNS da Hostinger aplicado só localmente | o token controla o domínio inteiro e não deve ficar num repositório de terceiros |
