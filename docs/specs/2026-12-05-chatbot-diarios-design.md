@@ -163,11 +163,39 @@ O agente responde somente com base no que as ferramentas trouxeram. Sem evidênc
 
 ## 8. Modelos
 
-- LLM: um modelo pequeno disponível no Vertex AI do projeto, escolhido depois de listar o que está habilitado. Fica atrás da interface `LLMClient`, e trocar de modelo é mudança de configuração.
-- Embeddings: um modelo multilíngue do Vertex AI, escolhido junto com o LLM. A dimensão do vetor vem dessa escolha.
-- Risco conhecido: modelos pequenos são mais fracos em tool calling. A mitigação é ter poucas ferramentas, schemas simples e descrições em português. Se os evals mostrarem acerto baixo, troca-se o modelo e o README registra a comparação.
+Escolhidos em 2026-12-05. Listamos o Model Garden do projeto e chamamos cada candidato uma vez, com uma pergunta em português e a ferramenta `buscar_trechos` declarada.
 
-Região: `us-central1` (ver seção 11). Decisão pendente, com dono: @euvhmac lista os modelos disponíveis nessa região assim que o billing do projeto estiver ativo e atualiza esta seção.
+| Uso | Modelo | Endpoint | Preço de tabela |
+|---|---|---|---|
+| LLM (agente e extração de licitações) | `gemini-3.1-flash-lite` | `global` | US$ 0,25 por 1M tokens de entrada e US$ 1,50 por 1M de saída |
+| Embeddings | `gemini-embedding-001`, com `outputDimensionality = 768` | `us-central1` | US$ 0,15 por 1M tokens |
+
+- O LLM fica atrás da interface `LLMClient` e o embedder atrás de `Embedder`. Trocar de modelo é mudança de configuração (nome do modelo e endpoint em `Settings`), não de código.
+- O endpoint `global` do Gemini custa 10% menos que o regional. Os dados são públicos, então não há exigência de região para o processamento.
+- O vetor tem 768 dimensões, o mesmo tamanho da coluna `vector(768)` do banco. Os trechos são gravados com `task_type = RETRIEVAL_DOCUMENT` e a pergunta é convertida com `RETRIEVAL_QUERY`.
+- A API `aiplatform.googleapis.com` foi ligada à mão no dia da escolha. A A1 a declara no Terraform, junto com o papel `roles/aiplatform.user` da service account `backend`.
+
+Candidatos que ficaram de fora:
+
+| Modelo | Motivo |
+|---|---|
+| `gemini-2.5-flash-lite` | Respondeu 404: não está liberado para projeto novo |
+| `gemini-3.5-flash-lite` | Respondeu 403, pedindo "an eligible paid billing account". Vale testar de novo quando a conta tiver histórico |
+| `gemini-3.5-flash` | Funciona, mas custa 6 vezes mais (US$ 1,50 e US$ 9,00 por 1M tokens). É o plano B se os evals mostrarem acerto baixo |
+| `text-multilingual-embedding-002` | Funciona com 768 dimensões e custa menos. É o plano B de embedding |
+
+Custo estimado, com o volume medido na ingestão (88 trechos por diário e cerca de 35 diários por mês nas duas cidades):
+
+| Uso | Estimativa |
+|---|---|
+| Embeddings da ingestão | US$ 0,25 a 0,35 por mês |
+| Extração de licitações | cerca de US$ 0,40 por mês, supondo 30% dos trechos candidatos |
+| Perguntas no chat | cerca de US$ 0,0033 por pergunta (10 mil tokens de entrada e 500 de saída, com até 5 rodadas), ou US$ 3,30 a cada mil perguntas |
+| Carga inicial desde 2026-09-01 | menos de US$ 1, uma vez |
+
+Os preços vêm da Cloud Billing Catalog API, consultada em 2026-12-05. O SKU do `gemini-embedding-001` aparece no catálogo como "Large Text Embedding Model", e a ligação entre os dois nomes é inferência nossa.
+
+Risco conhecido: modelos pequenos são mais fracos em tool calling. No teste de escolha, o `gemini-3.1-flash-lite` chamou a ferramenta certa com os argumentos certos (`cidade: "Betim"`, `consulta: "merenda escolar"`), mas uma chamada não é uma avaliação. Os evals (seção 9) medem o acerto. Se ele ficar baixo, a primeira troca é para o `gemini-3.5-flash`, e o README registra a comparação.
 
 ## 9. Evals
 
