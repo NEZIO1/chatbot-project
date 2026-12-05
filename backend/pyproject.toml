@@ -9,7 +9,20 @@ dependencies = [
     "psycopg[binary]>=3",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2",
+    "typer>=0.29.3",
 ]
+
+[project.scripts]
+chatbot = "app.cli:app"
+
+# A build backend is required for `uv sync` to install the project and create the `chatbot`
+# command in the virtualenv. Hatchling is the smallest option; it only needs to know the package.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
 
 [dependency-groups]
 dev = [
@@ -19,7 +32,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# No build backend: make the `app` package importable from the backend/ root.
+# Keeps `app` importable from the backend/ root even when the project is not installed.
 pythonpath = ["."]
 
 [tool.ruff]

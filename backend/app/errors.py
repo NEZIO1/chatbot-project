@@ -18,11 +18,19 @@ class ProblemError(Exception):
     `detail` is shown to the end user, so it must be written in Portuguese.
     """
 
-    def __init__(self, status: int, detail: str, title: str | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        detail: str,
+        title: str | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
         self.title = title
+        # Extra response headers, e.g. `WWW-Authenticate` on 401 or `Retry-After` on 429.
+        self.headers = dict(headers or {})
 
 
 def _status_phrase(status: int) -> str:
@@ -51,7 +59,7 @@ def problem_response(
 
 
 async def handle_problem_error(request: Request, exc: ProblemError) -> JSONResponse:
-    return problem_response(exc.status, exc.detail, exc.title)
+    return problem_response(exc.status, exc.detail, exc.title, exc.headers)
 
 
 # Portuguese details for the framework errors users are most likely to hit.
