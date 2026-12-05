@@ -5,8 +5,12 @@ region     = "us-central1"
 # Bootstrap output planner_service_account.
 github_planner_service_account = "github-planner@<your-gcp-project-id>.iam.gserviceaccount.com"
 
-# Optional overrides:
-# sql_tier = "db-f1-micro"
+# Optional overrides.
+# Database VM. These defaults keep it inside the Free Tier (infra/DB.md).
+# db_zone            = "us-central1-a"
+# postgres_image_tag = "0.8.7-pg16-bookworm"
+# db_external_ip     = false # true adds about US$ 3.65 per month
+#
 # The deploy pipeline passes these with the commit SHA. Locally the defaults (Google's
 # public hello image) are enough for a first apply.
 # api_image = "us-central1-docker.pkg.dev/<your-gcp-project-id>/chatbot/api:<tag>"

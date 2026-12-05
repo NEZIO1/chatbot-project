@@ -11,10 +11,11 @@ class Settings(BaseSettings):
 
     # No default on purpose: the app must fail fast if the database is not configured.
     database_url: str
-    # Small pool on purpose: Cloud SQL db-f1-micro defaults to max_connections = 25, and Postgres
-    # keeps 3 of those for superusers (docs.cloud.google.com/sql/docs/postgres/flags). Worst case
-    # is 2 Cloud Run instances plus the `migrate` and `ingest` jobs, each with a full pool:
-    # 4 * (3 + 2) = 20.
+    # Small pool on purpose: the database is Postgres on a 1 GB e2-micro VM with
+    # max_connections = 50 (infra/db/run-postgres.sh), and Postgres keeps 3 of those for
+    # superusers. Worst case is 2 Cloud Run instances plus the `migrate` and `ingest` jobs, each
+    # with a full pool: 4 * (3 + 2) = 20. The rest is headroom for the backup, an admin psql and
+    # a deploy where two revisions overlap.
     db_pool_size: int = 3
     db_max_overflow: int = 2
 

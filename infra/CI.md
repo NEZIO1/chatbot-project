@@ -35,10 +35,11 @@ Enquanto `GCP_WIF_PROVIDER` não existir, o job de plan do `infra-plan.yml` é p
 
 ## Antes do primeiro deploy
 
-1. A proteção da `master` precisa estar ligada. Quem faz merge na `master` muda a infra, porque o `github-deployer` só aceita tokens dessa branch e tem papéis de administração (IAM do projeto, service accounts, Cloud SQL, Cloud Run). Sem proteção, qualquer commit na `master` roda com poder de dono. Em Settings > Branches, a regra para `master` precisa de: pull request obrigatório com aprovação do outro dono, push direto e `--force` bloqueados, e a regra valendo também para administradores.
+1. A proteção da `master` precisa estar ligada. Quem faz merge na `master` muda a infra, porque o `github-deployer` só aceita tokens dessa branch e tem papéis de administração (IAM do projeto, service accounts, Compute Engine, Cloud Storage, Cloud Run). Sem proteção, qualquer commit na `master` roda com poder de dono. Em Settings > Branches, a regra para `master` precisa de: pull request obrigatório com aprovação do outro dono, push direto e `--force` bloqueados, e a regra valendo também para administradores.
 2. O bootstrap precisa estar aplicado e as seis variáveis cadastradas, como na seção acima.
 3. O repositório `chatbot` do Artifact Registry precisa existir. O deploy faz `docker push` antes do `terraform apply`, e o repositório `chatbot` é criado pelo próprio `infra/`. Num projeto novo ele ainda não existe, então o primeiro `push` falharia. O dono então aplica `infra/` uma vez na máquina dele, depois de revisar o `plan`, com as imagens padrão (`api_image` e `web_image` sem valor, que usam a imagem pública `hello`). Depois disso o pipeline assume.
-4. O ambiente `hml` deve estar criado. O job de deploy declara `environment: hml`. O GitHub cria o ambiente na primeira execução, mas vale criá-lo antes em Settings > Environments e restringir os deployment branches à `master`.
+4. A VM do banco precisa estar de pé. O primeiro `apply` local cria a VPC, o disco, a VM e o bucket de backup, e o Postgres leva de 1 a 3 minutos para responder depois disso (ver `infra/DB.md`). O pipeline roda o `migrate` logo depois do `apply`, então só deixe o deploy rodar quando o banco já estiver aceitando conexão.
+5. O ambiente `hml` deve estar criado. O job de deploy declara `environment: hml`. O GitHub cria o ambiente na primeira execução, mas vale criá-lo antes em Settings > Environments e restringir os deployment branches à `master`.
 
 ## Como disparar um deploy manual
 
@@ -61,6 +62,10 @@ Dois deploys nunca rodam juntos: o grupo de `concurrency` é `deploy-hml`, sem `
 6. Smoke test: `GET <api_service_url>/healthz`, até 5 tentativas, com espera de 5, 10, 20 e 40 segundos entre elas (o primeiro acesso pode pegar a instância fria).
 
 Falha em qualquer passo deixa o workflow vermelho. Não há rollback automático: para voltar, reverta o commit por PR, e o merge dispara um novo deploy.
+
+## Quando o deploy recria a VM do banco
+
+Qualquer mudança em `infra/db/`, em `postgres_image_tag` ou em `db_external_ip` troca a VM (o `cloud-init` só roda no boot, ver `infra/DB.md`). Os dados ficam no disco separado e não se perdem, mas o banco fica fora do ar por 1 a 3 minutos. Se o deploy for o que causou a troca, o job `migrate` roda nessa janela e falha, e o workflow fica vermelho. Não é erro de migração: espere o banco subir e rode o workflow de novo (`gh workflow run deploy-hml.yml --ref master`). O comentário de plan no PR mostra a substituição (`must be replaced` em `google_compute_instance.db` e `terraform_data.db_config`), então dá para saber antes.
 
 ## Regra de compatibilidade das migrações
 

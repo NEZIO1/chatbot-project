@@ -35,11 +35,12 @@ def test_get_settings_is_cached():
     assert get_settings() is get_settings()
 
 
-def test_default_pool_fits_the_cloud_sql_connection_budget():
-    # db-f1-micro allows 25 connections (3 are reserved for superusers). The worst case is
-    # 2 Cloud Run instances plus the `migrate` and `ingest` jobs, each with a full pool.
-    # See the comment on Settings.db_pool_size.
+def test_default_pool_fits_the_database_connection_budget():
+    # The database VM runs Postgres with max_connections = 50 (3 are reserved for superusers).
+    # The worst case is 2 Cloud Run instances plus the `migrate` and `ingest` jobs, each with
+    # a full pool. Half the budget is kept free for the backup, an admin psql and overlapping
+    # revisions. See the comment on Settings.db_pool_size.
     settings = Settings(_env_file=None)
     per_process = settings.db_pool_size + settings.db_max_overflow
 
-    assert 4 * per_process <= 25 - 3
+    assert 4 * per_process <= (50 - 3) // 2

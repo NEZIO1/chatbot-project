@@ -3,7 +3,12 @@
 locals {
   apis = toset([
     "run.googleapis.com",
-    "sqladmin.googleapis.com",
+    # VPC, firewall, the database VM and its disks.
+    "compute.googleapis.com",
+    # Identity-Aware Proxy: SSH and psql tunnels into the private database VM
+    # (infra/DB.md). Free of charge. The IAP docs do not list it as a prerequisite
+    # for TCP forwarding, so this is cheap insurance, not a known requirement.
+    "iap.googleapis.com",
     "secretmanager.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudscheduler.googleapis.com",

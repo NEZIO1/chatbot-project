@@ -46,10 +46,17 @@ resource "google_cloud_run_v2_job" "jobs" {
       timeout         = each.value.timeout
       max_retries     = each.value.max_retries
 
-      volumes {
-        name = "cloudsql"
-        cloud_sql_instance {
-          instances = [google_sql_database_instance.main.connection_name]
+      # Same Direct VPC egress as the api service (see run_api.tf). A job needs it too:
+      # migrate and ingest talk to the private database. Jobs support Direct VPC
+      # egress only, and a job that runs for more than an hour can see its connections
+      # broken by a maintenance event (ingest has a 3600 s timeout, so it stays under).
+      # https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc
+      vpc_access {
+        egress = "PRIVATE_RANGES_ONLY"
+
+        network_interfaces {
+          network    = google_compute_network.chatbot.name
+          subnetwork = google_compute_subnetwork.chatbot.name
         }
       }
 
@@ -68,11 +75,6 @@ resource "google_cloud_run_v2_job" "jobs" {
           }
         }
 
-        volume_mounts {
-          name       = "cloudsql"
-          mount_path = "/cloudsql"
-        }
-
         resources {
           limits = {
             cpu    = "1"
@@ -85,7 +87,6 @@ resource "google_cloud_run_v2_job" "jobs" {
 
   depends_on = [
     google_project_service.apis,
-    google_project_iam_member.backend_cloudsql_client,
     google_secret_manager_secret_iam_member.backend_database_url,
     google_secret_manager_secret_version.database_url,
   ]

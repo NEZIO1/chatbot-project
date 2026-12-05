@@ -1,6 +1,21 @@
-output "sql_connection_name" {
-  description = "Cloud SQL connection name (project:region:instance), used by the Cloud Run connector."
-  value       = google_sql_database_instance.main.connection_name
+output "db_internal_ip" {
+  description = "Fixed internal IP of the database VM, the host in the database-url secret. Reachable only from the chatbot subnet and through IAP tunnels."
+  value       = google_compute_address.db_internal.address
+}
+
+output "db_instance_name" {
+  description = "Name of the database VM. Used by gcloud compute ssh and start-iap-tunnel (infra/DB.md)."
+  value       = google_compute_instance.db.name
+}
+
+output "db_zone" {
+  description = "Zone of the database VM. gcloud needs it for ssh and start-iap-tunnel."
+  value       = google_compute_instance.db.zone
+}
+
+output "db_backup_bucket" {
+  description = "Cloud Storage bucket that receives the daily pg_dump files (14 days of retention)."
+  value       = google_storage_bucket.db_backups.name
 }
 
 output "registry_url" {
