@@ -187,9 +187,31 @@ def test_conversation_flow_applies_defaults(db_session: Session):
     assert conversa.criada_em is not None
     assert pergunta.citacoes == []
     assert pergunta.feedback is None
+    assert pergunta.feedback_comentario is None
     assert pergunta.uso_tokens is None
     assert resposta.citacoes[0]["n"] == 1
     assert resposta.uso_tokens == {"tokens_entrada": 10, "tokens_saida": 5}
+
+
+def test_mensagem_stores_feedback_with_an_optional_comment(db_session: Session):
+    conversa = Conversa(api_client=ApiClient(nome="web", key_hash="a" * 64))
+    sem_comentario = Mensagem(
+        conversa=conversa, papel="assistente", conteudo="Resposta A.", feedback="positivo"
+    )
+    com_comentario = Mensagem(
+        conversa=conversa,
+        papel="assistente",
+        conteudo="Resposta B.",
+        feedback="negativo",
+        feedback_comentario="Citou o diário errado.",
+    )
+    db_session.add_all([sem_comentario, com_comentario])
+    db_session.flush()
+    db_session.expire_all()
+
+    assert sem_comentario.feedback_comentario is None
+    assert com_comentario.feedback == "negativo"
+    assert com_comentario.feedback_comentario == "Citou o diário errado."
 
 
 def test_api_client_name_is_unique(db_session: Session):

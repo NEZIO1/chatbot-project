@@ -180,6 +180,9 @@ class Mensagem(Base):
         JSONB, server_default=text("'[]'::jsonb"), default=list
     )
     feedback: Mapped[str | None] = mapped_column(String(16))
+    # Optional free text sent with the feedback. The 500-character limit is enforced by the API
+    # (contracts/openapi.yaml), not by the database.
+    feedback_comentario: Mapped[str | None] = mapped_column(Text)
     uso_tokens: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -145,6 +145,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("feedback", sa.String(length=16), nullable=True),
+        sa.Column("feedback_comentario", sa.Text(), nullable=True),
         sa.Column("uso_tokens", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column(
             "criada_em", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
