@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars (ignored by git) and fill in the real values.
+# The Hostinger API token is NOT set here: export HOSTINGER_API_TOKEN in the
+# shell (see README.md).
+project_id = "<your-gcp-project-id>"
+region     = "us-central1"
+
+# Host (relative to dominio) -> Cloud Run service. Map only services that exist.
+# To start with just the api, keep only its line.
+hosts = {
+  "chatbot.hml"     = "web"
+  "api.chatbot.hml" = "api"
+}
+
+# Step 2 (after the Search Console verification): set to true and apply again.
+criar_mapeamentos = false
+
+# Optional override:
+# dominio = "vhmac.com"
