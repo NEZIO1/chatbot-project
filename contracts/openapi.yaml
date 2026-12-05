@@ -1,0 +1,467 @@
+openapi: 3.1.0
+info:
+  title: Chatbot dos Diários Oficiais API
+  version: 0.1.0
+  description: |
+    API REST do chatbot que responde perguntas sobre os Diários Oficiais de
+    Contagem e Betim (MG), com citação do trecho e do PDF oficial.
+
+    Autenticação: header `Authorization: Bearer <chave>`. Cada cliente
+    (web, postman, evals) tem a sua chave.
+
+    Erros seguem Problem Details (RFC 9457), com `Content-Type: application/problem+json`.
+servers:
+  - url: http://localhost:8000
+    description: Local
+security:
+  - bearerAuth: []
+tags:
+  - name: saude
+  - name: cidades
+  - name: conversas
+  - name: trechos
+
+paths:
+  /healthz:
+    get:
+      tags: [saude]
+      summary: Health check
+      operationId: healthz
+      security: []
+      responses:
+        "200":
+          description: API no ar
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+
+  /v1/cidades:
+    get:
+      tags: [cidades]
+      summary: Cidades cobertas e situação da coleta
+      operationId: listarCidades
+      responses:
+        "200":
+          description: Lista de cidades
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cidades]
+                properties:
+                  cidades:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Cidade"
+              example:
+                cidades:
+                  - ibge: "3118601"
+                    nome: Contagem
+                    uf: MG
+                    total_diarios: 56
+                    ultimo_diario: "2026-12-03"
+                  - ibge: "3106705"
+                    nome: Betim
+                    uf: MG
+                    total_diarios: 52
+                    ultimo_diario: "2026-12-04"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+
+  /v1/conversas:
+    post:
+      tags: [conversas]
+      summary: Cria uma conversa
+      operationId: criarConversa
+      responses:
+        "201":
+          description: Conversa criada
+          headers:
+            Location:
+              description: Caminho da conversa criada
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversaResumo"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "429":
+          $ref: "#/components/responses/LimiteExcedido"
+
+  /v1/conversas/{conversa_id}:
+    parameters:
+      - $ref: "#/components/parameters/ConversaId"
+    get:
+      tags: [conversas]
+      summary: Conversa com todas as mensagens
+      operationId: obterConversa
+      responses:
+        "200":
+          description: Conversa
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversa"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/NaoEncontrado"
+
+  /v1/conversas/{conversa_id}/mensagens:
+    parameters:
+      - $ref: "#/components/parameters/ConversaId"
+    post:
+      tags: [conversas]
+      summary: Envia uma pergunta e recebe a resposta do agente
+      description: |
+        O formato da resposta depende do header `Accept`:
+
+        - `text/event-stream`: streaming SSE. Eventos `tool_call`, `token`,
+          `citation`, `done` e `error`. O campo `data` de cada evento é um JSON
+          no schema de mesmo nome em `components/schemas` (`EventoToolCall`,
+          `EventoToken`, `EventoCitation`, `EventoDone`, `EventoErro`).
+        - `application/json`: a resposta completa num objeto `Mensagem`.
+      operationId: enviarMensagem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NovaMensagem"
+            example:
+              conteudo: Qual a maior licitação de Contagem desde setembro?
+      responses:
+        "200":
+          description: Resposta do agente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mensagem"
+            text/event-stream:
+              schema:
+                type: string
+                description: Sequência de eventos SSE.
+              example: |
+                event: tool_call
+                data: {"ferramenta": "consultar_licitacoes", "argumentos": {"cidade": "contagem", "ordenar_por": "valor_desc", "limite": 1}}
+
+                event: token
+                data: {"texto": "A maior licitação foi "}
+
+                event: citation
+                data: {"n": 1, "trecho_id": "7f1c2a9e-1b2d-4c3e-9f00-1a2b3c4d5e6f", "cidade": "Contagem", "data": "2026-10-14", "url_pdf": "https://data.queridodiario.ok.org.br/3118601/2026-10-14/exemplo.pdf"}
+
+                event: done
+                data: {"mensagem_id": "0b7e6f0a-5c1d-4e2f-8a9b-0c1d2e3f4a5b", "uso": {"tokens_entrada": 1830, "tokens_saida": 142}}
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/NaoEncontrado"
+        "422":
+          $ref: "#/components/responses/Invalido"
+        "429":
+          $ref: "#/components/responses/LimiteExcedido"
+        "503":
+          $ref: "#/components/responses/Indisponivel"
+
+  /v1/mensagens/{mensagem_id}/feedback:
+    parameters:
+      - name: mensagem_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [conversas]
+      summary: Avalia uma resposta do agente
+      operationId: avaliarMensagem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Feedback"
+      responses:
+        "204":
+          description: Avaliação registrada
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/NaoEncontrado"
+        "422":
+          $ref: "#/components/responses/Invalido"
+
+  /v1/trechos/{trecho_id}:
+    parameters:
+      - name: trecho_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [trechos]
+      summary: Texto de um trecho citado e dados do diário
+      operationId: obterTrecho
+      responses:
+        "200":
+          description: Trecho
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trecho"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/NaoEncontrado"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: API key do cliente.
+
+  parameters:
+    ConversaId:
+      name: conversa_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    NaoAutenticado:
+      description: Chave ausente ou inválida
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+    NaoEncontrado:
+      description: Recurso inexistente ou de outro cliente
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+    Invalido:
+      description: Entrada inválida
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+    LimiteExcedido:
+      description: Limite de requisições por minuto excedido
+      headers:
+        Retry-After:
+          description: Segundos até poder tentar de novo
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+    Indisponivel:
+      description: Modelo de linguagem indisponível ou tempo esgotado
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+
+  schemas:
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457). `detail` vem em português, pronto para mostrar ao usuário.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Not Found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          example: Conversa não encontrada.
+
+    Cidade:
+      type: object
+      required: [ibge, nome, uf, total_diarios, ultimo_diario]
+      properties:
+        ibge:
+          type: string
+          description: Código IBGE do município
+        nome:
+          type: string
+        uf:
+          type: string
+        total_diarios:
+          type: integer
+        ultimo_diario:
+          type: [string, "null"]
+          format: date
+
+    ConversaResumo:
+      type: object
+      required: [id, criada_em]
+      properties:
+        id:
+          type: string
+          format: uuid
+        criada_em:
+          type: string
+          format: date-time
+
+    Conversa:
+      allOf:
+        - $ref: "#/components/schemas/ConversaResumo"
+        - type: object
+          required: [mensagens]
+          properties:
+            mensagens:
+              type: array
+              items:
+                $ref: "#/components/schemas/Mensagem"
+
+    NovaMensagem:
+      type: object
+      required: [conteudo]
+      properties:
+        conteudo:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    Mensagem:
+      type: object
+      required: [id, papel, conteudo, citacoes, criada_em]
+      properties:
+        id:
+          type: string
+          format: uuid
+        papel:
+          type: string
+          enum: [usuario, assistente]
+        conteudo:
+          type: string
+          description: Texto da mensagem. Nas respostas do assistente, citações aparecem como [n].
+        citacoes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citacao"
+        feedback:
+          type: [string, "null"]
+          enum: [positivo, negativo, null]
+        uso:
+          $ref: "#/components/schemas/Uso"
+        criada_em:
+          type: string
+          format: date-time
+
+    Citacao:
+      type: object
+      required: [n, trecho_id, cidade, data, url_pdf]
+      properties:
+        n:
+          type: integer
+          description: Número usado no texto, como em [1]
+        trecho_id:
+          type: string
+          format: uuid
+        cidade:
+          type: string
+        data:
+          type: string
+          format: date
+        url_pdf:
+          type: string
+          format: uri
+
+    Uso:
+      type: object
+      required: [tokens_entrada, tokens_saida]
+      properties:
+        tokens_entrada:
+          type: integer
+        tokens_saida:
+          type: integer
+
+    Feedback:
+      type: object
+      required: [nota]
+      properties:
+        nota:
+          type: string
+          enum: [positivo, negativo]
+        comentario:
+          type: string
+          maxLength: 500
+
+    Trecho:
+      type: object
+      required: [id, texto, diario]
+      properties:
+        id:
+          type: string
+          format: uuid
+        texto:
+          type: string
+        diario:
+          type: object
+          required: [cidade, data, url_pdf]
+          properties:
+            cidade:
+              type: string
+            data:
+              type: string
+              format: date
+            edicao:
+              type: [string, "null"]
+            url_pdf:
+              type: string
+              format: uri
+
+    EventoToolCall:
+      type: object
+      required: [ferramenta, argumentos]
+      properties:
+        ferramenta:
+          type: string
+          enum: [buscar_trechos, consultar_licitacoes, ler_trecho]
+        argumentos:
+          type: object
+
+    EventoToken:
+      type: object
+      required: [texto]
+      properties:
+        texto:
+          type: string
+
+    EventoCitation:
+      $ref: "#/components/schemas/Citacao"
+
+    EventoDone:
+      type: object
+      required: [mensagem_id, uso]
+      properties:
+        mensagem_id:
+          type: string
+          format: uuid
+        uso:
+          $ref: "#/components/schemas/Uso"
+
+    EventoErro:
+      $ref: "#/components/schemas/Problema"
