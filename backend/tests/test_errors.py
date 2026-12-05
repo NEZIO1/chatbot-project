@@ -26,6 +26,10 @@ def app() -> FastAPI:
     def raise_problem_with_title():
         raise ProblemError(429, "Muitas perguntas. Tente de novo em instantes.", title="Slow down")
 
+    @app.get("/_test/problem-headers")
+    def raise_problem_with_headers():
+        raise ProblemError(401, "Chave inválida.", headers={"WWW-Authenticate": "Bearer"})
+
     @app.post("/_test/validate")
     def validate(payload: Payload):
         return {"pergunta": payload.pergunta}
@@ -75,12 +79,22 @@ def test_problem_error_accepts_custom_title(client: TestClient):
     assert body["detail"] == "Muitas perguntas. Tente de novo em instantes."
 
 
+def test_problem_error_sends_custom_headers(client: TestClient):
+    response = client.get("/_test/problem-headers")
+
+    assert response.status_code == 401
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.json()["detail"] == "Chave inválida."
+
+
 def test_problem_error_exposes_attributes():
     error = ProblemError(404, "Conversa não encontrada.")
 
     assert error.status == 404
     assert error.detail == "Conversa não encontrada."
     assert error.title is None
+    assert error.headers == {}
 
 
 def test_invalid_body_returns_422_problem_json(client: TestClient):
