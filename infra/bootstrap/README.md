@@ -123,7 +123,7 @@ Código de pull request é código não revisado. Se ele rodasse com poder de es
 
 | Identidade | Quem pode usar | O que pode fazer |
 |---|---|---|
-| `github-planner` | qualquer ref do repositório (usada em pull requests) | ler o projeto (`roles/viewer`) e ler o estado (`roles/storage.objectViewer` no bucket). Não escreve em nada |
+| `github-planner` | qualquer ref do repositório (usada em pull requests) | ler o projeto (`roles/viewer`), ler as políticas de IAM (`roles/iam.securityReviewer`, porque o `viewer` não lê a política de um bucket) e ler o estado (`roles/storage.objectViewer` no bucket). Não escreve em nada |
 | `github-deployer` | só a branch `master` | rodar o `apply` da camada base (Cloud Run, a VM do banco com rede e disco, o bucket de backup, Secret Manager, Artifact Registry, Cloud Scheduler, service accounts, IAM do projeto e Service Usage) e escrever no estado (`roles/storage.objectAdmin` no bucket) |
 
 A separação vale porque a permissão de personificar o `github-deployer` exige que o token venha de `refs/heads/master` do repositório. O provedor expõe um atributo `repo_ref` (repositório mais ref) justamente para uma única regra dizer "este repositório, esta branch".

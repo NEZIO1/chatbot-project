@@ -91,6 +91,15 @@ resource "google_project_iam_member" "planner_viewer" {
   member  = "serviceAccount:${google_service_account.planner.email}"
 }
 
+# roles/viewer cannot read bucket IAM policies (storage.buckets.getIamPolicy), and the
+# plan refreshes google_storage_bucket_iam_member resources (the db backup bucket).
+# Security Reviewer adds read access to IAM policies only; it changes nothing.
+resource "google_project_iam_member" "planner_security_reviewer" {
+  project = google_project.main.project_id
+  role    = "roles/iam.securityReviewer"
+  member  = "serviceAccount:${google_service_account.planner.email}"
+}
+
 # Reading state is needed to plan. The state holds secret values (database password),
 # so the planner can read them. Acceptable for a single-team repository.
 resource "google_storage_bucket_iam_member" "planner_state_reader" {
