@@ -13,7 +13,7 @@ Antes de qualquer tarefa, leia a spec: `docs/specs/2026-12-05-chatbot-diarios-de
 | `backend/app/agent/` | os dois, em par | agente, ferramentas, prompt |
 | `evals/` | os dois, em par | Python, chama a API como cliente |
 | `contracts/openapi.yaml` | os dois | contrato REST entre front e back |
-| `infra/` | @euvhmac | scripts `gcloud` |
+| `infra/` | @euvhmac | Terraform |
 
 Cada pasta tem um `CLAUDE.md` próprio com as convenções daquele lado.
 

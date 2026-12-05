@@ -23,7 +23,7 @@ O projeto é peça de portfólio para vaga de AI Engineer. Por isso, além de fu
 
 ### Fora do escopo do MVP
 
-Login de usuário final, alertas por e-mail, outras cidades, app mobile, Terraform, domínio próprio. Ficam no README como próximos passos.
+Login de usuário final, alertas por e-mail, outras cidades, app mobile, deploy automático pelo GitHub Actions, domínio próprio. Ficam no README como próximos passos.
 
 ## 2. Fonte de dados
 
@@ -222,21 +222,32 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Cloud SQL Postgres, menor instância, com pgvector | 1 | banco e busca vetorial. Único custo fixo |
 | Cloud Run, serviço `api` | 1 | FastAPI e agente |
 | Cloud Run, serviço `web` | 1 | Next.js com BFF |
-| Cloud Run, job `ingest` | 1 | ingestão diária |
+| Cloud Run, jobs `ingest` e `migrate` | 2 | ingestão diária e migrações do banco a cada deploy |
 | Cloud Scheduler | 1 gatilho | dispara o job |
-| Secret Manager | 3 segredos | senha do banco, chave `web` para o BFF, chave do provedor se o modelo exigir |
+| Secret Manager | 2 segredos | URL do banco com a senha (`database-url`) e chave `web` do BFF (`api-key-web`). Um terceiro só se o modelo escolhido exigir chave própria |
 | Service accounts | 2 | `backend` (Cloud SQL, Vertex, segredos) e `web` (só o segredo da chave) |
 | Alerta de orçamento | 1 | avisos em 50%, 90% e 100% do orçamento mensal |
+| Artifact Registry | 1 repositório | imagens Docker da `api` e do `web` |
+| Bucket no Cloud Storage | 1 | estado remoto do Terraform, com versionamento e acesso público bloqueado |
 
-O Artifact Registry é criado automaticamente pelo `gcloud run deploy --source`. O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC.
+O Cloud Run se conecta ao Cloud SQL pelo conector nativo, sem VPC. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
 
-Os serviços do Cloud Run rodam com `--max-instances=2` e escalam a zero.
+### Terraform
 
-Ordem de criação: projeto, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, é criado quando a ingestão estiver pronta para rodar.
+Toda a infra é declarada em Terraform, em `infra/`. Nenhum recurso é criado pelo console ou por `gcloud` solto, para que o projeto inteiro possa ser recriado do zero e cada mudança de infra passe por PR.
 
-Região: definida junto com a escolha do modelo (seção 8), porque o modelo pequeno precisa estar disponível nela.
+- `infra/bootstrap/`: projeto, vínculo com o billing, bucket do estado e alerta de orçamento. Roda uma vez, com estado local, que depois é migrado para o bucket que ele mesmo criou.
+- `infra/`: o resto (APIs, Artifact Registry, service accounts, segredos, Cloud SQL, Cloud Run, Scheduler), com estado remoto no bucket.
+- Arquivos planos por assunto (`sql.tf`, `run.tf`, `iam.tf`...), sem módulos próprios. Com um ambiente só, módulo é abstração sem uso.
+- Deploy de versão nova: a imagem é construída localmente com Docker, enviada ao Artifact Registry, e o `terraform apply` recebe a tag nova pelas variáveis `api_image` e `web_image`.
+- A senha do banco é gerada pelo Terraform (`random_password`) e gravada no Secret Manager. Ela também fica no estado, que por isso mora num bucket privado e versionado. As API keys não passam pelo Terraform: o Terraform cria o segredo vazio e o valor é gravado depois, pelo comando de criação de chave.
+- Só @euvhmac roda `terraform apply`. Todo `apply` é precedido de um `plan` revisado.
 
-Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, bucket de storage, Redis, Pub/Sub, Terraform e domínio próprio.
+Ordem de criação: bootstrap, APIs e orçamento primeiro, porque não custam nada. O Cloud SQL, que cobra mesmo parado, entra quando a ingestão estiver pronta para rodar.
+
+Região: definida junto com a escolha do modelo (seção 8), porque o modelo pequeno precisa estar disponível nela. No Terraform, é uma variável sem valor padrão.
+
+Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, Redis, Pub/Sub, deploy automático pelo GitHub Actions e domínio próprio.
 
 ## 12. Decisões
 
@@ -249,4 +260,5 @@ Não fazem parte do MVP: VPC, load balancer, Cloud Armor, GKE, bucket de storage
 | Next.js com BFF em vez de SPA | o navegador não guarda segredo. A chave fica no servidor do Next |
 | API key Bearer por cliente em vez de JWT | quem chama são programas, não pessoas. É o modelo de Stripe e OpenAI. Trocar para JWT depois usa o mesmo header |
 | Histórico no servidor | front mais simples e log real para os evals |
-| Script `gcloud` em vez de Terraform | cabe no prazo. Terraform fica como próximo passo |
+| Terraform para toda a infra | infra reproduzível e revisada em PR. Custa algumas horas a mais que um script `gcloud`, e a dupla aceitou esse custo |
+| Deploy de imagem pelo próprio Terraform | um caminho só para mudar a infra. Deploy automático pelo GitHub Actions fica para depois do MVP |
