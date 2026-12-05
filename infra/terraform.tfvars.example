@@ -7,3 +7,7 @@ github_planner_service_account = "github-planner@<your-gcp-project-id>.iam.gserv
 
 # Optional overrides:
 # sql_tier = "db-f1-micro"
+# The deploy pipeline passes these with the commit SHA. Locally the defaults (Google's
+# public hello image) are enough for a first apply.
+# api_image = "us-central1-docker.pkg.dev/<your-gcp-project-id>/chatbot/api:<tag>"
+# web_image = "us-central1-docker.pkg.dev/<your-gcp-project-id>/chatbot/web:<tag>"
