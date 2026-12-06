@@ -146,3 +146,12 @@ class FakeClock:
 @pytest.fixture
 def clock() -> FakeClock:
     return FakeClock()
+
+
+@pytest.fixture
+def seed(db_session: Session):
+    """Seeds gazettes, chunks and licitacoes for the search and agent-tool tests."""
+    # Imported here: it pulls in app.db.models, which needs DATABASE_URL, set above at import time.
+    from tests.busca_seed import Semeador
+
+    return Semeador(db_session)
