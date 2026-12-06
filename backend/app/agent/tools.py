@@ -25,7 +25,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.orm import Session
 
 from app.agent.fontes import Fontes
@@ -51,6 +58,15 @@ class _Args(BaseModel):
     # forbid: an argument the tool does not have is a mistake the model should hear about, not
     # something to ignore silently (it may think it filtered by something it did not).
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _sem_caractere_nulo(cls, valor: Any) -> Any:
+        # Postgres cannot store a NUL in text, and the driver raises a database error for it. The
+        # model can be tricked into sending one by the text of a gazette, so reject it here.
+        if isinstance(valor, str) and "\x00" in valor:
+            raise ValueError("o texto não pode conter o caractere nulo")
+        return valor
 
 
 class BuscarTrechosArgs(_Args):
@@ -375,7 +391,9 @@ def _descrever_erro(erro: Any) -> str:
     if tipo in _DATA_INVALIDA:
         return f"`{campo}` deve ser uma data no formato AAAA-MM-DD"
     if tipo == "value_error":
-        return str(ctx["error"])
+        # A check of the model as a whole (the period) has no field; one of a field names it.
+        motivo = str(ctx["error"])
+        return f"`{campo}`: {motivo}" if campo else motivo
     if tipo in ("model_type", "dict_type"):
         return "os argumentos devem ser um objeto JSON"
     if tipo in _PT:

@@ -171,6 +171,9 @@ def test_an_absurdly_long_tool_name_is_cut_in_the_error():
         ),
         ("buscar_trechos", {"consulta": "a", "limite": 5}, "limite"),
         ("buscar_trechos", {"consulta": 123}, "texto"),
+        # Postgres rejects a NUL in a text parameter; that must not become a database error.
+        ("buscar_trechos", {"consulta": "merenda\x00escolar"}, "nulo"),
+        ("consultar_licitacoes", {"texto_objeto": "merenda\x00"}, "nulo"),
         ("consultar_licitacoes", {"cidade": "Rio"}, "Betim"),
         ("consultar_licitacoes", {"modalidade": "leilao"}, "pregao"),
         ("consultar_licitacoes", {"ordenar_por": "valor_desc; DROP TABLE licitacoes"}, "data_asc"),
@@ -197,6 +200,12 @@ def test_the_error_of_an_unknown_argument_lists_the_valid_ones():
     erro = _erro(_invalido("consultar_licitacoes", {"valor_minimo": 1000}))
 
     assert "texto_objeto" in erro and "ordenar_por" in erro
+
+
+def test_the_error_of_a_text_with_a_nul_names_the_argument():
+    erro = _erro(_invalido("buscar_trechos", {"consulta": "a\x00b"}))
+
+    assert "`consulta`" in erro and "nulo" in erro
 
 
 def test_the_error_lists_every_problem_at_once_so_the_model_fixes_them_in_one_round():
