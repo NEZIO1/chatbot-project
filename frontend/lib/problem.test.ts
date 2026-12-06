@@ -77,4 +77,14 @@ describe("forwardProblem", () => {
     const response = forwardProblem(backendProblem, backendResponse);
     expect(response.headers.get("Retry-After")).toBeNull();
   });
+
+  it("synthesizes a Problema when the backend answered with a non-JSON body (e.g. an HTML error page)", async () => {
+    const backendResponse = new Response(null, { status: 404, statusText: "Not Found" });
+    const response = forwardProblem("<html>404 Not Found</html>", backendResponse);
+    expect(response.status).toBe(404);
+    const body = await readProblem(response);
+    expect(body.status).toBe(404);
+    expect(typeof body.detail).toBe("string");
+    expect(body.detail.length).toBeGreaterThan(0);
+  });
 });

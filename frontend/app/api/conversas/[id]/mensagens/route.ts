@@ -33,6 +33,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       cache: "no-store",
     });
   } catch (err) {
+    // The visitor closing the tab aborts `request.signal`, which rejects this
+    // fetch too — that's the disconnect propagating as designed, not the
+    // backend being unreachable, so it doesn't belong in the error log.
+    if (request.signal.aborted) {
+      return backendUnavailable();
+    }
     console.error(`POST /api/conversas/${id}/mensagens: backend unreachable`, err);
     return backendUnavailable();
   }

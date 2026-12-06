@@ -45,10 +45,28 @@ export function backendUnavailable(): Response {
   );
 }
 
+function isProblema(value: unknown): value is Problema {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    "title" in value &&
+    "status" in value
+  );
+}
+
 /**
  * Relays a Problem Details error that the backend itself returned (e.g. 404
  * conversa inexistente, 422 pergunta inválida, 429 limite excedido) as-is:
  * same status, same body, and the `Retry-After` header when present.
+ *
+ * `backendProblem` isn't always a parsed `Problema`: something in front of
+ * the backend (Google's own 404 page for a path ending in "z", a proxy
+ * error page) can answer with HTML or plain text instead of
+ * `application/problem+json`. `openapi-fetch` then hands back that body as
+ * a plain string. Forwarding it as-is would give the frontend a `problem+json`
+ * response whose `detail` field doesn't exist, so it falls back to a
+ * synthesized `Problema` with the same status instead.
  */
 export function forwardProblem(backendProblem: unknown, backendResponse: Response): Response {
   const headers = new Headers({ "Content-Type": PROBLEM_CONTENT_TYPE });
@@ -56,7 +74,17 @@ export function forwardProblem(backendProblem: unknown, backendResponse: Respons
   if (retryAfter !== null) {
     headers.set("Retry-After", retryAfter);
   }
-  return new Response(JSON.stringify(backendProblem), {
+
+  const body: Problema = isProblema(backendProblem)
+    ? backendProblem
+    : {
+        type: "about:blank",
+        title: backendResponse.statusText || "Error",
+        status: backendResponse.status,
+        detail: "Não foi possível falar com o servidor agora. Tente novamente em alguns instantes.",
+      };
+
+  return new Response(JSON.stringify(body), {
     status: backendResponse.status,
     headers,
   });
