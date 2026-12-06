@@ -2,6 +2,7 @@ import threading
 import time
 
 import pytest
+from google.genai import types
 
 from app.ingest.embeddings import Embedder
 from app.llm.base import LLMProviderError, LLMResponseError
@@ -271,3 +272,14 @@ def test_by_default_a_429_is_retried_for_about_a_minute():
 
     assert len(fake.embed_calls) == 6
     assert sleeper.delays == [2.0, 4.0, 8.0, 16.0, 32.0]
+
+
+def test_requests_go_through_the_predict_method_not_embed_content():
+    # On this project `embedContent` answers 403 ("eligible paid billing account") for
+    # gemini-embedding-001 while `predict` works; the public SDK call always picks embedContent.
+    fake = FakeGenaiClient(embed=echo)
+
+    make_embedder(fake).embed(["a", "b"])
+    make_embedder(fake).embed_query("c")
+
+    assert fake.models.embed_api_types == [types.EmbeddingApiType.PREDICT] * 3

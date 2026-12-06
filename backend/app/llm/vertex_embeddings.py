@@ -172,8 +172,20 @@ class VertexEmbedder:
             self._pacer.reserve(estimated)
         response = self._retry.call(
             "embed_content",
-            lambda: self._client.models.embed_content(
-                model=self._model, contents=text, config=config
+            # The `predict` REST method, not `embedContent`. On this project `embedContent` answers
+            # 403 PERMISSION_DENIED ("Access requires an eligible paid billing account") for
+            # gemini-embedding-001, intermittently, while `predict` serves the same model and
+            # vectors. The public `embed_content` always picks `embedContent` for a "gemini" model
+            # (google-genai 3.7.0, `_transformers.t_is_vertex_embed_content_model`), so this calls
+            # the SDK's private entry point that takes the method. The SDK version is pinned in
+            # uv.lock and `scripts/smoke_vertex.py` exercises this call. Measured on 2026-12-06:
+            # embedContent answered 403 while every predict call (over 150, two whole gazettes
+            # included) answered 200.
+            lambda: self._client.models._embed_content(
+                model=self._model,
+                contents=text,
+                embedding_api_type=types.EmbeddingApiType.PREDICT,
+                config=config,
             ),
         )
         embeddings = response.embeddings or []
