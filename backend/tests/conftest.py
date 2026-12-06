@@ -52,6 +52,9 @@ def _test_settings(monkeypatch: pytest.MonkeyPatch):
     database, never at the development one.
     """
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    # No Google project by default, so no test reaches a real provider by accident, whatever the
+    # shell or a local .env says. A blank value counts as "not set" (see Settings).
+    monkeypatch.setenv("GCP_PROJECT_ID", "")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

@@ -1,6 +1,7 @@
 from datetime import date
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +28,30 @@ class Settings(BaseSettings):
     # the source sometimes publishes a gazette late (see app/ingest/pipeline.py).
     ingest_janela_releitura_dias: int = 7
     embedding_dim: int = 768
+
+    # Google Cloud project that serves the models (Vertex AI). Without it the real providers are
+    # off: the ingestion needs `--dev` (fake embeddings, no extraction) and the API answers with
+    # the fake agent, so everything runs locally without a Google credential.
+    gcp_project_id: str | None = None
+    # `global` is the multi-region endpoint of the Gemini models, 10% cheaper than a regional one
+    # (spec, section 8).
+    llm_model: str = "gemini-3.1-flash-lite"
+    llm_location: str = "global"
+    # How much the model thinks before answering. MINIMAL is the cheapest level and the default of
+    # Gemini 3.1 Flash-Lite; it is stated here so a model swap does not change the cost by accident.
+    # None leaves the choice to the model. Not every model accepts every level: when changing
+    # `llm_model`, check https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thinking
+    llm_thinking_level: str | None = "MINIMAL"
+    embedding_model: str = "gemini-embedding-001"
+    embedding_location: str = "us-central1"
+    # gemini-embedding-001 takes one text per request, so a batch is sent as parallel requests.
+    embedding_concorrencia: int = 8
+
+    @field_validator("gcp_project_id")
+    @classmethod
+    def _blank_project_is_none(cls, value: str | None) -> str | None:
+        # An empty variable (a blank line in .env, an empty value in a deploy) is "no project".
+        return (value or "").strip() or None
 
     rate_limit_por_minuto: int = 10
     max_caracteres_pergunta: int = 1000
