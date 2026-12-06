@@ -18,7 +18,7 @@ from app.db.session import SessionLocal
 from app.ingest.embeddings import Embedder, FakeEmbedder
 from app.ingest.pipeline import IngestReport, run_incremental, run_ingest
 from app.ingest.querido_diario import QueridoDiarioClient
-from app.llm.base import LLMClient
+from app.llm.base import LLMClient, LLMError
 
 ingest_app = typer.Typer(
     help="Ingestão dos diários oficiais (Querido Diário) no banco.", no_args_is_help=True
@@ -26,31 +26,37 @@ ingest_app = typer.Typer(
 
 FAKE_EMBEDDINGS_WARNING = (
     "AVISO: usando FakeEmbedder. Os embeddings gravados são FALSOS (vetores sem significado), "
-    "então a busca semântica não funciona com estes dados. O embedder real chega na tarefa A1."
+    "então a busca semântica não funciona com estes dados. Para usar o embedder real, defina "
+    "GCP_PROJECT_ID e rode sem --dev."
 )
 
-# Task A1 plugs in the real Vertex embedder and LLM. Once they are configured, the guard below
-# (and the `--dev` flag) goes away: a deployed job then runs without any flag.
+# With a Google project configured (GCP_PROJECT_ID) the real Vertex embedder and LLM are used and
+# no flag is needed: that is how the deployed job runs. Without a project only the fakes exist, and
+# running with them has to be a conscious choice (`--dev`), never what a scheduled job does.
 FAKE_PROVIDERS_REFUSED = (
-    "Erro: os provedores reais de embedding e de LLM ainda não estão configurados (chegam na "
-    "tarefa A1). Rodar agora gravaria embeddings falsos e pularia a extração de licitações, e os "
-    "diários gravados assim não são refeitos nas próximas execuções (são pulados pelo hash). "
-    "Para desenvolvimento local, use --dev."
+    "Erro: GCP_PROJECT_ID não está definido, então os provedores reais de embedding e de LLM "
+    "estão desligados. Rodar assim gravaria embeddings falsos e pularia a extração de "
+    "licitações, e os diários gravados assim não são refeitos nas próximas execuções (são pulados "
+    "pelo hash). Defina GCP_PROJECT_ID (no notebook, com as credenciais de "
+    "`gcloud auth application-default login`) ou, para desenvolvimento local, use --dev."
 )
 
 DevOption = Annotated[
     bool,
     typer.Option(
         "--dev",
-        help="Permite rodar com embeddings falsos e sem extração de licitações. Só para dev.",
+        help=(
+            "Força os provedores falsos: embeddings falsos e sem extração de licitações, mesmo "
+            "com GCP_PROJECT_ID definido. Sem GCP_PROJECT_ID, é obrigatório. Só para dev."
+        ),
     ),
 ]
 
 NO_LLM_WARNING = (
     "AVISO: nenhum cliente LLM configurado, então a extração de licitações foi PULADA: nenhuma "
-    "licitação será gravada. O cliente real chega na tarefa A1. Diários gravados agora não são "
-    "reprocessados nas próximas execuções (são pulados pelo hash), então ficam sem licitações "
-    "até haver um reprocessamento."
+    "licitação será gravada. Para usar o LLM real, defina GCP_PROJECT_ID e rode sem --dev. "
+    "Diários gravados agora não são reprocessados nas próximas execuções (são pulados pelo "
+    "hash), então ficam sem licitações até haver um reprocessamento."
 )
 
 
@@ -65,16 +71,23 @@ def _build_client(settings: Settings) -> QueridoDiarioClient:
 
 
 def _build_embedder(settings: Settings) -> Embedder:
-    # Replace with the real embedder when task A1 lands; nothing else in this module changes.
-    typer.secho(FAKE_EMBEDDINGS_WARNING, fg=typer.colors.YELLOW, err=True)
-    return FakeEmbedder(settings.embedding_dim)
+    if settings.gcp_project_id is None:
+        typer.secho(FAKE_EMBEDDINGS_WARNING, fg=typer.colors.YELLOW, err=True)
+        return FakeEmbedder(settings.embedding_dim)
+    # Imported here so the Google SDK (slow to import) is only loaded by runs that use it.
+    from app.llm.vertex_embeddings import VertexEmbedder
+
+    return VertexEmbedder.from_settings(settings)
 
 
 def _build_llm(settings: Settings) -> LLMClient | None:
-    # No real provider until task A1: without a client the pipeline skips the extraction. Replace
-    # this with the real adapter when A1 lands; nothing else in this module changes.
-    typer.secho(NO_LLM_WARNING, fg=typer.colors.YELLOW, err=True)
-    return None
+    if settings.gcp_project_id is None:
+        # Without a client the pipeline skips the extraction.
+        typer.secho(NO_LLM_WARNING, fg=typer.colors.YELLOW, err=True)
+        return None
+    from app.llm.vertex import VertexLLMClient
+
+    return VertexLLMClient.from_settings(settings)
 
 
 @ingest_app.command("run")
@@ -100,8 +113,12 @@ def backfill(
 
 def _execute(desde: date | None, dev: bool) -> None:
     """Run the pipeline. `desde=None` means incremental (see `run_incremental`)."""
-    if not dev:
-        # Only fake providers exist for now. Refuse before touching the API or the database: a
+    settings = get_settings()
+    if dev:
+        # --dev forces the fakes: the builders below pick them when there is no project.
+        settings = settings.model_copy(update={"gcp_project_id": None})
+    elif settings.gcp_project_id is None:
+        # No real provider is configured. Refuse before touching the API or the database: a
         # scheduled job must never write fake embeddings that later runs would not redo.
         typer.secho(FAKE_PROVIDERS_REFUSED, fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
@@ -109,22 +126,30 @@ def _execute(desde: date | None, dev: bool) -> None:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per request is noise
-    settings = get_settings()
-    embedder = _build_embedder(settings)
-    llm = _build_llm(settings)
-    with _open_session() as session, _build_client(settings) as client:
-        if desde is None:
-            report = run_incremental(
-                session,
-                client,
-                embedder,
-                settings.cidades_ibge,
-                settings.ingest_desde,
-                settings.ingest_janela_releitura_dias,
-                llm=llm,
-            )
-        else:
-            report = run_ingest(session, client, embedder, settings.cidades_ibge, desde, llm=llm)
+    try:
+        embedder = _build_embedder(settings)
+        llm = _build_llm(settings)
+        with _open_session() as session, _build_client(settings) as client:
+            if desde is None:
+                report = run_incremental(
+                    session,
+                    client,
+                    embedder,
+                    settings.cidades_ibge,
+                    settings.ingest_desde,
+                    settings.ingest_janela_releitura_dias,
+                    llm=llm,
+                )
+            else:
+                report = run_ingest(
+                    session, client, embedder, settings.cidades_ibge, desde, llm=llm
+                )
+    except LLMError as exc:
+        # The provider failed after its own retries (or answered something unusable). The gazette
+        # in progress was rolled back and the ones before it stay saved. LLM errors never carry
+        # the prompt, so the message is safe to print.
+        typer.secho(f"Erro no provedor de IA: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
     _print_report(report)
     if report.cidades_com_falha:
         # Gazettes saved before the failure stay saved; the next run picks up from there. The exit

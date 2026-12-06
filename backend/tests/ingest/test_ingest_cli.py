@@ -1,3 +1,4 @@
+import re
 from contextlib import contextmanager
 from datetime import date
 
@@ -11,10 +12,21 @@ from app.ingest import cli
 from app.ingest.chunking import chunk_text
 from app.ingest.cleaning import clean_text
 from app.ingest.cli import ingest_app
+from app.ingest.embeddings import FakeEmbedder
 from app.ingest.extraction import is_candidate
+from app.llm.base import LLMProviderError
 from app.llm.fake import FakeLLMClient
+from app.llm.vertex import VertexLLMClient
+from app.llm.vertex_embeddings import VertexEmbedder
 
 runner = CliRunner()
+
+# Typer colors the help in CI (GITHUB_ACTIONS), and the escape codes can split `--dev`.
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI.sub("", text)
 
 
 @pytest.fixture
@@ -176,3 +188,109 @@ def test_the_llm_client_goes_to_the_pipeline_and_the_report_counts_licitacoes(
     assert f"{candidates} licitações" in result.output
     assert len(llm.calls) == candidates
     assert db_session.scalar(select(func.count()).select_from(Licitacao)) == candidates
+
+
+# --- real providers: a Google project turns them on and --dev turns them off -----------------
+
+
+class RecordingEmbedder(FakeEmbedder):
+    """Stands for the Vertex embedder: same vectors as the fake, but it records that it was used."""
+
+    def __init__(self, dim: int) -> None:
+        super().__init__(dim)
+        self.batches: list[int] = []
+
+    def embed(self, texts):
+        self.batches.append(len(texts))
+        return super().embed(texts)
+
+
+@pytest.fixture
+def real_providers(monkeypatch, wired_cli):
+    """A configured project, and the Vertex adapters replaced by stand-ins that make no call."""
+    monkeypatch.setenv("GCP_PROJECT_ID", "meu-projeto")
+    get_settings.cache_clear()
+    built: dict = {"settings": []}
+    embedder = RecordingEmbedder(768)
+    llm = FakeLLMClient(['{"licitacoes": []}'] * 200)  # an empty extraction for any chunk
+
+    def build_embedder(cls, settings, **kwargs):
+        built["settings"].append(settings)
+        return embedder
+
+    def build_llm(cls, settings, **kwargs):
+        built["settings"].append(settings)
+        return llm
+
+    monkeypatch.setattr(VertexEmbedder, "from_settings", classmethod(build_embedder))
+    monkeypatch.setattr(VertexLLMClient, "from_settings", classmethod(build_llm))
+    built.update(embedder=embedder, llm=llm)
+    return built
+
+
+@pytest.mark.parametrize(
+    "args", [["run"], ["backfill", "--desde", "2026-11-25"]], ids=["run", "backfill"]
+)
+def test_with_a_project_the_commands_run_without_dev_on_the_real_providers(
+    real_providers, wired_cli, db_session, args
+):
+    result = runner.invoke(ingest_app, args)
+
+    assert result.exit_code == 0, result.output
+    assert stored_count(db_session) > 0
+    assert real_providers["embedder"].batches  # the gazette went through the real embedder
+    assert real_providers["settings"][0].gcp_project_id == "meu-projeto"
+    # No fake-provider warning: the data written is the real thing.
+    assert "FakeEmbedder" not in result.output
+    assert "PULADA" not in result.output
+
+
+def test_with_a_project_the_llm_goes_to_the_extraction(real_providers, wired_cli, db_session):
+    result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-26"])
+
+    assert result.exit_code == 0, result.output
+    assert len(real_providers["llm"].calls) > 0  # candidate chunks were sent to the LLM
+
+
+def test_dev_still_forces_the_fakes_even_with_a_project(real_providers, wired_cli, db_session):
+    result = runner.invoke(ingest_app, ["backfill", "--dev", "--desde", "2026-11-25"])
+
+    assert result.exit_code == 0, result.output
+    assert "FakeEmbedder" in result.output
+    assert "PULADA" in result.output
+    assert real_providers["settings"] == []  # the Vertex adapters were never built
+    assert stored_count(db_session) == 4
+
+
+def test_without_a_project_and_without_dev_the_guard_names_the_variable(wired_cli, db_session):
+    result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-25"])
+
+    assert result.exit_code == 1
+    assert "GCP_PROJECT_ID" in result.output
+    assert "--dev" in result.output
+    assert stored_count(db_session) == 0
+    assert wired_cli.requests == []
+
+
+def test_the_help_explains_when_dev_is_needed():
+    result = runner.invoke(ingest_app, ["backfill", "--help"])
+
+    output = _strip_ansi(result.output)
+    assert "--dev" in output
+    assert "GCP_PROJECT_ID" in output
+
+
+def test_a_provider_failure_ends_with_exit_code_1_and_a_short_message(
+    real_providers, wired_cli, db_session, monkeypatch
+):
+    def fail(texts):
+        raise LLMProviderError("embed_content failed: HTTP 403 PERMISSION_DENIED")
+
+    monkeypatch.setattr(real_providers["embedder"], "embed", fail)
+
+    result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-25"])
+
+    assert result.exit_code == 1
+    assert "403 PERMISSION_DENIED" in result.output
+    assert "Traceback" not in result.output
+    assert stored_count(db_session) == 0  # the gazette in progress was rolled back

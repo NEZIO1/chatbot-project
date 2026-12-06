@@ -50,6 +50,15 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
+      # Turns on the real Vertex AI providers (spec, section 8): the agent's LLM and the
+      # question embeddings. They authenticate as the backend service account
+      # (roles/aiplatform.user, iam.tf), so no key is involved. Without this variable the app
+      # falls back to the fake agent.
+      env {
+        name  = "GCP_PROJECT_ID"
+        value = var.project_id
+      }
+
       resources {
         limits = {
           cpu    = "1"

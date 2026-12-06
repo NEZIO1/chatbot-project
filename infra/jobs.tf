@@ -75,6 +75,14 @@ resource "google_cloud_run_v2_job" "jobs" {
           }
         }
 
+        # Same as the api service (run_api.tf). `ingest` needs it to embed and to extract
+        # licitacoes; without it the job refuses to run, on purpose (it would store fake
+        # embeddings). `migrate` does not use it, but the two jobs share one template.
+        env {
+          name  = "GCP_PROJECT_ID"
+          value = var.project_id
+        }
+
         resources {
           limits = {
             cpu    = "1"
