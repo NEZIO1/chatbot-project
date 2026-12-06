@@ -117,15 +117,30 @@ Terminal 2, dentro de `backend/`:
 
 ```bash
 DB_PASSWORD="$(gcloud secrets versions access latest --secret=db-password --project "$PROJECT")"
+umask 077 && mkdir -p ~/.config/chatbot-diarios
 DATABASE_URL="postgresql+psycopg://chatbot:${DB_PASSWORD}@localhost:5437/chatbot" \
-  uv run chatbot criar-chave --nome postman
+  uv run chatbot criar-chave --nome postman > ~/.config/chatbot-diarios/postman.key
 ```
 
-A senha vem do Secret Manager para uma variável do shell e não é impressa. A chave de API gerada sai no terminal, e só nele. Guarde-a na hora, porque o banco só armazena o hash.
+A senha vem do Secret Manager para uma variável do shell e não é impressa. O `criar-chave` escreve só a chave na saída padrão e manda o aviso para a saída de erro. Com o `>`, a chave vai direto para um arquivo que só o seu usuário lê (`umask 077`), sem aparecer na tela nem na conversa com um agente. O banco guarda apenas o hash, então esse arquivo é a única cópia da chave.
 
 Para um `psql` interativo no mesmo túnel, se você tem o cliente instalado: `PGPASSWORD="$DB_PASSWORD" psql -h localhost -p 5437 -U chatbot chatbot`. Sem o cliente, use a função `pgclient` da seção "Restaurar um backup".
 
 O IAP derruba a sessão depois de uma hora parada, e não serve para transferir volume grande de dados ([doc](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding)).
+
+### Chave do site no Secret Manager
+
+O serviço `web` (tarefa I4) recebe a chave do cliente `web` pelo segredo `api-key-web`, como a variável `BACKEND_API_KEY`. O Terraform cria o segredo sem valor, porque a chave nasce no banco. Depois de criar o cliente `web` como acima:
+
+```bash
+tr -d '\n' < ~/.config/chatbot-diarios/web.key \
+  | gcloud secrets versions add api-key-web --project "$PROJECT" --data-file=-
+shred -u ~/.config/chatbot-diarios/web.key
+```
+
+O `tr` tira a quebra de linha do fim do arquivo. Sem ele, a quebra entra no valor do segredo e o cabeçalho `Authorization` do site fica inválido. Depois do `shred`, a única cópia da chave fica no Secret Manager, e quem precisar dela lê com `gcloud secrets versions access latest --secret=api-key-web`.
+
+Custo: o Secret Manager não cobra as 6 primeiras versões ativas do mês, e um segredo com replicação automática conta como uma localização (Cloud Billing Catalog, SKU "Secret version replica storage", e a página de preços). Os três segredos do projeto, com uma versão cada, ficam dentro disso.
 
 ## Backup
 
