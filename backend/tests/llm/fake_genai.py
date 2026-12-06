@@ -84,6 +84,7 @@ class FakeModels:
         self._embed = embed
         self.calls: list[Call] = []
         self.embed_calls: list[Call] = []
+        self.embed_api_types: list[Any] = []
 
     def generate_content(self, *, model: str, contents: Any, config: Any = None):
         self.calls.append(Call(model, contents, config))
@@ -98,6 +99,13 @@ class FakeModels:
         self.embed_calls.append(Call(model, contents, config))
         assert self._embed is not None, "this test did not expect an embed_content call"
         return self._embed(contents, config)
+
+    def _embed_content(
+        self, *, model: str, contents: Any, embedding_api_type: Any = None, config: Any = None
+    ):
+        """The SDK's private entry point, which lets the caller pick the REST method."""
+        self.embed_api_types.append(embedding_api_type)
+        return self.embed_content(model=model, contents=contents, config=config)
 
 
 class FakeAioModels:
@@ -158,7 +166,13 @@ class FakeGenaiClient:
         return self.models.embed_calls
 
 
-def embedding_response(*vectors: list[float]) -> types.EmbedContentResponse:
+def embedding_response(
+    *vectors: list[float], token_count: int | None = None
+) -> types.EmbedContentResponse:
+    """`token_count` mimics Vertex's per-text statistics; None leaves them out."""
+    statistics = None
+    if token_count is not None:
+        statistics = types.ContentEmbeddingStatistics(token_count=token_count)
     return types.EmbedContentResponse(
-        embeddings=[types.ContentEmbedding(values=list(v)) for v in vectors]
+        embeddings=[types.ContentEmbedding(values=list(v), statistics=statistics) for v in vectors]
     )
