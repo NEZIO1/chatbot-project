@@ -19,17 +19,17 @@ Tudo respeita `prefers-reduced-motion`, como já pede o `frontend/CLAUDE.md`.
 
 ## Paleta
 
-Base neutra "zinc" (cinza puro, sem matiz), com um único acento roxo. Dark mode via `prefers-color-scheme`, mesma estrutura de tokens do shadcn/ui.
+Paleta "Híbrido (índigo suave)": neutros com uma leve mistura de azul (não é zinc puro) e um único acento índigo. Dark mode via `prefers-color-scheme`, mesma estrutura de tokens do shadcn/ui.
 
 | Token | Claro | Escuro |
 |---|---|---|
-| `background` | `#ffffff` | `#09090b` |
-| `surface` (cards, header, composer) | `#fafafa` | `#18181b` |
-| `border` | `#e4e4e7` | `#27272a` |
-| `text` | `#18181b` | `#fafafa` |
-| `muted` (texto secundário) | `#71717a` | `#a1a1aa` |
-| `accent` (botões, links, citação, foco) | `#7c3aed` | `#a78bfa` |
-| `accent-foreground` (texto em cima do acento) | `#ffffff` | `#09090b` |
+| `background` | `#ffffff` | `#0b0b10` |
+| `surface` (cards, header, composer) | `#f8f8fb` | `#16161d` |
+| `border` | `#e5e4ea` | `#28282f` |
+| `text` | `#19191f` | `#f2f2f5` |
+| `muted` (texto secundário) | `#6b6b76` | `#9d9da8` |
+| `accent` (botões, links, citação, foco) | `#5b5fc7` | `#8488e0` |
+| `accent-foreground` (texto em cima do acento) | `#ffffff` | `#0b0b10` |
 | `destructive` | padrão do shadcn/ui (vermelho) | padrão do shadcn/ui |
 
 Não existe uma segunda cor de destaque. O trecho do diário citado (painel lateral) se diferencia por tipografia (itálico, recuo tipo blockquote com borda esquerda na cor do acento), não por cor própria.
