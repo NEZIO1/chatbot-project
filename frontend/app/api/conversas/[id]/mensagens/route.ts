@@ -1,8 +1,28 @@
 import "server-only";
-import { getBackendClient } from "@/lib/backend";
+import { fetchBackendRaw } from "@/lib/backend";
 import { backendUnavailable, forwardProblem, invalidBody, notFound } from "@/lib/problem";
 import { isUuid } from "@/lib/uuid";
 import type { components } from "@/lib/api-types";
+
+/**
+ * Turns a non-2xx backend response into the BFF's own `Problema` response
+ * (`lib/problem.ts`'s `forwardProblem`), reading the body by hand since this
+ * route calls the backend with plain `fetch` (see `fetchBackendRaw`) instead
+ * of `openapi-fetch`, which used to parse this for us in F2/F3. The backend
+ * always answers errors with `application/problem+json`, but something in
+ * front of it (a proxy's own error page) could answer with anything else —
+ * `forwardProblem` already falls back to a synthesized `Problema` when the
+ * body isn't the expected shape, same as before.
+ */
+async function relayProblem(backendResponse: Response): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await backendResponse.json();
+  } catch {
+    body = await backendResponse.text().catch(() => "");
+  }
+  return forwardProblem(body, backendResponse);
+}
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,16 +37,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return invalidBody("Corpo da requisição inválido.");
   }
 
-  let result;
+  let backendResponse: Response;
   try {
-    // F2 scope: always ask the backend for the plain JSON reply (Accept:
-    // application/json) and relay status + body as-is. F4 will switch this
-    // to Accept: text/event-stream and pipe the SSE body through as a
-    // stream, without buffering it here.
-    result = await getBackendClient().POST("/v1/conversas/{conversa_id}/mensagens", {
-      params: { path: { conversa_id: id } },
-      headers: { Accept: "application/json" },
-      body,
+    // Accept: text/event-stream asks the backend to stream the agent's
+    // reply (frontend/CLAUDE.md, "Streaming") instead of answering with one
+    // JSON `Mensagem` once the agent finishes.
+    backendResponse = await fetchBackendRaw(`/v1/conversas/${id}/mensagens`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(body),
       // Lets the backend notice the browser disconnecting (e.g. tab closed)
       // and stop the agent instead of running to completion unobserved.
       signal: request.signal,
@@ -43,9 +62,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return backendUnavailable();
   }
 
-  const { data, error, response } = result;
-  if (error) {
-    return forwardProblem(error, response);
+  if (!backendResponse.ok) {
+    return relayProblem(backendResponse);
   }
-  return Response.json(data, { status: response.status });
+
+  // Pipes `backendResponse.body` straight through as this route's own body,
+  // without reading or buffering it: each chunk the backend writes reaches
+  // the browser as soon as it arrives. An error that happens mid-stream
+  // isn't a case this route can see coming — it travels inside the stream
+  // itself, as an `error` event (frontend/CLAUDE.md, "Erros"), for
+  // `lib/sse.ts` on the client to pick up.
+  const headers = new Headers();
+  const contentType = backendResponse.headers.get("Content-Type");
+  if (contentType) {
+    headers.set("Content-Type", contentType);
+  }
+  return new Response(backendResponse.body, {
+    status: backendResponse.status,
+    headers,
+  });
 }
