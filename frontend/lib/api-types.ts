@@ -4,15 +4,20 @@
  */
 
 export interface paths {
-    "/healthz": {
+    "/health": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Health check */
-        get: operations["healthz"];
+        /**
+         * Health check
+         * @description Sem autenticação. O caminho não é `/healthz` porque o Cloud Run reserva
+         *     caminhos que terminam em "z" e responde 404 antes de a requisição chegar
+         *     ao container.
+         */
+        get: operations["health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -297,7 +302,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    healthz: {
+    health: {
         parameters: {
             query?: never;
             header?: never;

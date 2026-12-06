@@ -22,11 +22,15 @@ tags:
   - name: trechos
 
 paths:
-  /healthz:
+  /health:
     get:
       tags: [saude]
       summary: Health check
-      operationId: healthz
+      description: |
+        Sem autenticação. O caminho não é `/healthz` porque o Cloud Run reserva
+        caminhos que terminam em "z" e responde 404 antes de a requisição chegar
+        ao container.
+      operationId: health
       security: []
       responses:
         "200":
