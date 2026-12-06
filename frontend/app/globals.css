@@ -1,26 +1,53 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens from `docs/specs/2026-12-05-frontend-ui-design.md`
+ * ("Paleta" — "Híbrido (índigo suave)"). Light values live on `:root`;
+ * dark values override them under `prefers-color-scheme: dark` — the app
+ * has no manual theme toggle, so that media query is the only switch.
+ */
 :root {
   --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --surface: #f8f8fb;
+  --border: #e5e4ea;
+  --text: #19191f;
+  --muted-foreground: #6b6b76;
+  --accent: #5b5fc7;
+  --accent-foreground: #ffffff;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #0b0b10;
+    --surface: #16161d;
+    --border: #28282f;
+    --text: #f2f2f5;
+    --muted-foreground: #9d9da8;
+    --accent: #8488e0;
+    --accent-foreground: #0b0b10;
+    --destructive: #f87171;
+    --destructive-foreground: #0b0b10;
   }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--text);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-foreground);
+  --color-ring: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--text);
 }
