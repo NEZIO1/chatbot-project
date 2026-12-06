@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import event, text
@@ -411,3 +412,328 @@ def test_hybrid_applies_the_same_filters_to_both_searches(seed, db_session):
 
 def test_hybrid_on_an_empty_database_returns_nothing(db_session):
     assert busca.buscar_hibrido(db_session, "merenda", vetor(1.0)) == []
+
+
+# --- licitacoes ----------------------------------------------------------------------------------
+
+
+def _semear_licitacoes(seed):
+    """Four licitacoes in two cities; two of them have no value."""
+    contagem = seed.diario(cidade_ibge=CONTAGEM, data=date(2026, 11, 3))
+    betim = seed.diario(cidade_ibge=BETIM, data=date(2026, 11, 20))
+    c0 = seed.chunk(contagem, ordem=0)
+    c1 = seed.chunk(contagem, ordem=1)
+    b0 = seed.chunk(betim, ordem=0)
+    return {
+        "merenda": seed.licitacao(
+            c0,
+            modalidade="pregao",
+            numero="10/2026",
+            objeto="Aquisição de gêneros alimentícios para a merenda escolar",
+            valor=Decimal("1500.50"),
+        ),
+        "asfalto": seed.licitacao(
+            c1,
+            modalidade="concorrencia",
+            numero="11/2026",
+            objeto="Pavimentação asfáltica de vias urbanas",
+            valor=Decimal("9000000.00"),
+        ),
+        "sem_valor": seed.licitacao(
+            b0,
+            modalidade="dispensa",
+            numero="12/2026",
+            objeto="Contratação de serviço de limpeza",
+            valor=None,
+        ),
+        "sem_valor_2": seed.licitacao(
+            b0,
+            modalidade="pregao",
+            numero="13/2026",
+            objeto="Aquisição de merenda para creches",
+            valor=None,
+        ),
+    }
+
+
+def _numeros(licitacoes):
+    return [item.numero for item in licitacoes]
+
+
+def test_licitacoes_returns_the_row_with_the_data_of_its_source_chunk(seed, db_session):
+    diario = seed.diario(data=date(2026, 11, 3), url_pdf="https://x.test/d.pdf")
+    chunk = seed.chunk(diario)
+    seed.licitacao(
+        chunk, modalidade="pregao", numero="7/2026", objeto="Merenda", valor=Decimal("10.00")
+    )
+
+    (item,), _ = busca.consultar_licitacoes(db_session)
+
+    assert item == busca.LicitacaoEncontrada(
+        chunk_id=chunk.id,
+        cidade_ibge=CONTAGEM,
+        data=date(2026, 11, 3),
+        url_pdf="https://x.test/d.pdf",
+        modalidade="pregao",
+        numero="7/2026",
+        objeto="Merenda",
+        valor=Decimal("10.00"),
+    )
+
+
+def test_licitacoes_default_order_is_newest_first_and_newest_row_first_on_a_tie(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, _ = busca.consultar_licitacoes(db_session)
+
+    # The Betim gazette (11/20) comes before the Contagem one (11/03); inside a gazette, the row
+    # inserted last (the highest id) comes first.
+    assert _numeros(itens) == ["13/2026", "12/2026", "11/2026", "10/2026"]
+
+
+def test_licitacoes_filters_by_city(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, resumo = busca.consultar_licitacoes(db_session, cidade_ibge=BETIM)
+
+    assert {item.numero for item in itens} == {"12/2026", "13/2026"}
+    assert resumo.total == 2
+
+
+def test_licitacoes_filters_by_modalidade(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, _ = busca.consultar_licitacoes(db_session, modalidade="pregao", ordenar_por="data_asc")
+
+    assert _numeros(itens) == ["10/2026", "13/2026"]
+
+
+def test_licitacoes_filters_by_date_with_inclusive_limits(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, _ = busca.consultar_licitacoes(
+        db_session, desde=date(2026, 11, 3), ate=date(2026, 11, 3)
+    )
+
+    assert {item.numero for item in itens} == {"10/2026", "11/2026"}
+
+
+def test_licitacoes_filters_the_objeto_by_full_text_in_portuguese(seed, db_session):
+    _semear_licitacoes(seed)
+
+    # "merendas escolares" has the same stems as "merenda escolar".
+    itens, resumo = busca.consultar_licitacoes(db_session, texto_objeto="merendas escolares")
+
+    assert _numeros(itens) == ["10/2026"]
+    assert resumo.total == 1
+
+
+def test_licitacoes_texto_objeto_needs_every_word_so_the_summary_is_not_inflated(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, resumo = busca.consultar_licitacoes(db_session, texto_objeto="merenda creches")
+
+    assert _numeros(itens) == ["13/2026"]
+    assert resumo.total == 1
+
+
+def test_licitacoes_texto_objeto_of_noise_words_matches_nothing(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, resumo = busca.consultar_licitacoes(db_session, texto_objeto="de a o")
+
+    assert itens == []
+    assert resumo.total == 0
+
+
+def test_licitacoes_runs_a_sql_injection_attempt_as_plain_text(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, resumo = busca.consultar_licitacoes(
+        db_session, texto_objeto="'; DROP TABLE licitacoes; --"
+    )
+
+    assert itens == []
+    assert resumo.total == 0
+    assert db_session.execute(text("SELECT count(*) FROM licitacoes")).scalar_one() == 4
+
+
+def test_licitacoes_orders_by_value_with_nulls_last_in_both_directions(seed, db_session):
+    _semear_licitacoes(seed)
+
+    decrescente, _ = busca.consultar_licitacoes(db_session, ordenar_por="valor_desc")
+    crescente, _ = busca.consultar_licitacoes(db_session, ordenar_por="valor_asc")
+
+    assert _numeros(decrescente)[:2] == ["11/2026", "10/2026"]
+    assert _numeros(crescente)[:2] == ["10/2026", "11/2026"]
+    assert [item.valor for item in decrescente[2:]] == [None, None]
+    assert [item.valor for item in crescente[2:]] == [None, None]
+
+
+def test_licitacoes_orders_by_date_ascending(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, _ = busca.consultar_licitacoes(db_session, ordenar_por="data_asc")
+
+    assert [item.data for item in itens] == sorted(item.data for item in itens)
+
+
+def test_licitacoes_order_is_deterministic_when_the_sort_key_ties(seed, db_session):
+    chunk = seed.chunk(seed.diario())
+    for numero in ("a", "b", "c", "d"):
+        seed.licitacao(chunk, numero=numero, valor=Decimal("5.00"))
+
+    for ordenar_por in busca.ORDENACOES_LICITACOES:
+        primeira, _ = busca.consultar_licitacoes(db_session, ordenar_por=ordenar_por)
+        segunda, _ = busca.consultar_licitacoes(db_session, ordenar_por=ordenar_por)
+        assert _numeros(primeira) == _numeros(segunda)
+
+
+def test_licitacoes_only_the_four_documented_orders_exist(seed, db_session):
+    assert set(busca.ORDENACOES_LICITACOES) == {"data_desc", "data_asc", "valor_desc", "valor_asc"}
+    with pytest.raises(KeyError):
+        busca.consultar_licitacoes(db_session, ordenar_por="valor; DROP TABLE licitacoes")
+
+
+def test_licitacoes_limit_cuts_the_rows_but_not_the_summary(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, resumo = busca.consultar_licitacoes(db_session, limite=1)
+
+    assert len(itens) == 1
+    assert resumo.total == 4
+
+
+def test_licitacoes_summary_covers_every_row_that_passes_the_filter_and_handles_null_values(
+    seed, db_session
+):
+    _semear_licitacoes(seed)
+
+    _, resumo = busca.consultar_licitacoes(db_session, limite=1)
+
+    assert resumo == busca.ResumoLicitacoes(
+        total=4,
+        com_valor=2,
+        soma_valor=Decimal("9001500.50"),
+        maior_valor=Decimal("9000000.00"),
+        menor_valor=Decimal("1500.50"),
+    )
+
+
+def test_licitacoes_summary_follows_the_same_filters_as_the_rows(seed, db_session):
+    _semear_licitacoes(seed)
+
+    _, resumo = busca.consultar_licitacoes(db_session, cidade_ibge=CONTAGEM, modalidade="pregao")
+
+    assert resumo == busca.ResumoLicitacoes(
+        total=1,
+        com_valor=1,
+        soma_valor=Decimal("1500.50"),
+        maior_valor=Decimal("1500.50"),
+        menor_valor=Decimal("1500.50"),
+    )
+
+
+def test_licitacoes_summary_when_no_row_has_a_value(seed, db_session):
+    _semear_licitacoes(seed)
+
+    itens, resumo = busca.consultar_licitacoes(db_session, cidade_ibge=BETIM)
+
+    assert len(itens) == 2
+    assert resumo == busca.ResumoLicitacoes(
+        total=2, com_valor=0, soma_valor=None, maior_valor=None, menor_valor=None
+    )
+
+
+def test_licitacoes_summary_of_nothing(db_session):
+    itens, resumo = busca.consultar_licitacoes(db_session)
+
+    assert itens == []
+    assert resumo == busca.ResumoLicitacoes(
+        total=0, com_valor=0, soma_valor=None, maior_valor=None, menor_valor=None
+    )
+
+
+# --- a chunk and its neighbours ------------------------------------------------------------------
+
+
+def test_neighbours_of_a_chunk_in_the_middle(seed, db_session):
+    diario = seed.diario()
+    c0, c1, c2 = (seed.chunk(diario, f"trecho {i}", ordem=i) for i in range(3))
+
+    achado = busca.buscar_trecho_com_vizinhos(db_session, c1.id)
+
+    assert achado is not None
+    assert achado.trecho.id == c1.id
+    assert achado.anterior is not None and achado.anterior.id == c0.id
+    assert achado.proximo is not None and achado.proximo.id == c2.id
+    assert (achado.anterior.texto, achado.trecho.texto, achado.proximo.texto) == (
+        "trecho 0",
+        "trecho 1",
+        "trecho 2",
+    )
+
+
+def test_the_first_chunk_of_a_gazette_has_no_previous_one(seed, db_session):
+    diario = seed.diario()
+    c0, c1 = (seed.chunk(diario, ordem=i) for i in range(2))
+
+    achado = busca.buscar_trecho_com_vizinhos(db_session, c0.id)
+
+    assert achado is not None
+    assert achado.anterior is None
+    assert achado.proximo is not None and achado.proximo.id == c1.id
+
+
+def test_the_last_chunk_of_a_gazette_has_no_next_one(seed, db_session):
+    diario = seed.diario()
+    c0, c1 = (seed.chunk(diario, ordem=i) for i in range(2))
+
+    achado = busca.buscar_trecho_com_vizinhos(db_session, c1.id)
+
+    assert achado is not None
+    assert achado.anterior is not None and achado.anterior.id == c0.id
+    assert achado.proximo is None
+
+
+def test_a_gazette_with_a_single_chunk_has_no_neighbours(seed, db_session):
+    chunk = seed.chunk(seed.diario())
+
+    achado = busca.buscar_trecho_com_vizinhos(db_session, chunk.id)
+
+    assert achado is not None
+    assert (achado.anterior, achado.proximo) == (None, None)
+
+
+def test_neighbours_come_from_the_same_gazette_only(seed, db_session):
+    um = seed.diario(cidade_ibge=CONTAGEM)
+    outro = seed.diario(cidade_ibge=BETIM)
+    seed.chunk(um, "do outro diario", ordem=0)
+    seed.chunk(outro, "do outro diario", ordem=1)
+    alvo = seed.chunk(um, "alvo", ordem=1)
+    seed.chunk(outro, "do outro diario", ordem=2)
+
+    achado = busca.buscar_trecho_com_vizinhos(db_session, alvo.id)
+
+    assert achado is not None
+    assert achado.anterior is not None and achado.anterior.cidade_ibge == CONTAGEM
+    assert achado.proximo is None
+
+
+def test_neighbours_carry_the_data_of_the_gazette(seed, db_session):
+    diario = seed.diario(cidade_ibge=BETIM, data=date(2026, 9, 3), url_pdf="https://x.test/b.pdf")
+    seed.chunk(diario, ordem=0)
+    alvo = seed.chunk(diario, ordem=1)
+
+    achado = busca.buscar_trecho_com_vizinhos(db_session, alvo.id)
+
+    assert achado is not None and achado.anterior is not None
+    assert (achado.anterior.cidade_ibge, achado.anterior.data, achado.anterior.url_pdf) == (
+        BETIM,
+        date(2026, 9, 3),
+        "https://x.test/b.pdf",
+    )
+
+
+def test_neighbours_of_an_unknown_chunk(db_session):
+    assert busca.buscar_trecho_com_vizinhos(db_session, uuid.uuid4()) is None
