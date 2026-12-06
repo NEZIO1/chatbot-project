@@ -1,0 +1,28 @@
+import "server-only";
+import { getBackendClient } from "@/lib/backend";
+import { backendUnavailable, forwardProblem, notFound } from "@/lib/problem";
+import { isUuid } from "@/lib/uuid";
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!isUuid(id)) {
+    return notFound("Trecho não encontrado.");
+  }
+
+  let result;
+  try {
+    result = await getBackendClient().GET("/v1/trechos/{trecho_id}", {
+      params: { path: { trecho_id: id } },
+      cache: "no-store",
+    });
+  } catch (err) {
+    console.error(`GET /api/trechos/${id}: backend unreachable`, err);
+    return backendUnavailable();
+  }
+
+  const { data, error, response } = result;
+  if (error) {
+    return forwardProblem(error, response);
+  }
+  return Response.json(data, { status: response.status });
+}
