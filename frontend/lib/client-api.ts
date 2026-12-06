@@ -1,6 +1,6 @@
 import { describeApiError } from "./api-error";
 import { readSseStream, type SseEvent } from "./sse";
-import type { Conversa, ConversaResumo } from "./types";
+import type { Conversa, ConversaResumo, Feedback, Trecho } from "./types";
 
 /**
  * Thrown by every function in this module. `message` is already the
@@ -83,4 +83,32 @@ export async function streamMessage(
     throw new ApiError("Não foi possível ler a resposta do servidor.");
   }
   await readSseStream(response.body, onEvent);
+}
+
+/** `GET /api/trechos/{id}` — the full excerpt text for the citation panel. */
+export function fetchTrecho(id: string): Promise<Trecho> {
+  return requestJson<Trecho>(`/api/trechos/${id}`, { method: "GET" });
+}
+
+/**
+ * `POST /api/mensagens/{id}/feedback` — rates an assistant reply. The
+ * route answers 204 No Content on success (`contracts/openapi.yaml`), so
+ * this doesn't go through `requestJson`, which always parses a JSON body.
+ */
+export async function sendFeedback(id: string, nota: Feedback["nota"]): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/mensagens/${id}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ nota } satisfies Feedback),
+    });
+  } catch {
+    throw new ApiError(
+      "Não foi possível falar com o servidor agora. Verifique sua conexão e tente de novo.",
+    );
+  }
+  if (!response.ok) {
+    throw new ApiError(await describeApiError(response));
+  }
 }
