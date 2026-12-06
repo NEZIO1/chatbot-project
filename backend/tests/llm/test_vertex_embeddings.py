@@ -198,7 +198,7 @@ def test_after_three_attempts_the_provider_error_is_raised():
     sleeper = Sleeper()
 
     with pytest.raises(LLMProviderError, match="429") as excinfo:
-        make_embedder(fake, sleeper).embed_query("a")
+        make_embedder(fake, sleeper, max_attempts=3).embed_query("a")
 
     assert len(fake.embed_calls) == 3
     assert len(sleeper.delays) == 2
@@ -225,3 +225,49 @@ def test_invalid_settings_are_rejected_upfront():
         make_embedder(FakeGenaiClient(), concurrency=0)
     with pytest.raises(ValueError):
         make_embedder(FakeGenaiClient(), dim=0)
+
+
+class RecordingPacer:
+    def __init__(self) -> None:
+        self.reserved: list[int] = []
+        self.settled: list[tuple[int, int]] = []
+
+    def reserve(self, tokens: int) -> None:
+        self.reserved.append(tokens)
+
+    def settle(self, estimated: int, actual: int) -> None:
+        self.settled.append((estimated, actual))
+
+
+def test_each_request_reserves_quota_and_settles_with_the_real_token_count():
+    fake = FakeGenaiClient(
+        embed=lambda text, config: embedding_response(vector_of(text), token_count=7)
+    )
+    pacer = RecordingPacer()
+
+    make_embedder(fake, pacer=pacer, concurrency=1).embed(["x" * 25, "y" * 5])
+
+    assert pacer.reserved == [10, 2]
+    assert pacer.settled == [(10, 7), (2, 7)]
+
+
+def test_without_a_token_count_the_estimate_stands():
+    fake = FakeGenaiClient(embed=echo)
+    pacer = RecordingPacer()
+
+    make_embedder(fake, pacer=pacer).embed_query("x" * 25)
+
+    assert pacer.reserved == [10]
+    assert pacer.settled == []
+
+
+def test_by_default_a_429_is_retried_for_about_a_minute():
+    # The quota is counted per minute: three quick tries would give up inside the same window.
+    fake = FakeGenaiClient(embed=lambda text, config: (_ for _ in ()).throw(api_error(429)))
+    sleeper = Sleeper()
+
+    with pytest.raises(LLMProviderError):
+        VertexEmbedder(fake, model="embed-test", dim=DIM, sleep=sleeper).embed_query("a")
+
+    assert len(fake.embed_calls) == 6
+    assert sleeper.delays == [2.0, 4.0, 8.0, 16.0, 32.0]

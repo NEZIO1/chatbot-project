@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     embedding_location: str = "us-central1"
     # gemini-embedding-001 takes one text per request, so a batch is sent as parallel requests.
     embedding_concorrencia: int = 8
+    # The project's quota is 50,000 input tokens per minute in us-central1 (Service Usage API). The
+    # embedder paces itself 10% below it, so the ingestion does not live on 429 answers.
+    embedding_tokens_por_minuto: int = 45_000
 
     @field_validator("gcp_project_id")
     @classmethod

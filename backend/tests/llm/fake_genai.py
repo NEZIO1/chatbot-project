@@ -158,7 +158,13 @@ class FakeGenaiClient:
         return self.models.embed_calls
 
 
-def embedding_response(*vectors: list[float]) -> types.EmbedContentResponse:
+def embedding_response(
+    *vectors: list[float], token_count: int | None = None
+) -> types.EmbedContentResponse:
+    """`token_count` mimics Vertex's per-text statistics; None leaves them out."""
+    statistics = None
+    if token_count is not None:
+        statistics = types.ContentEmbeddingStatistics(token_count=token_count)
     return types.EmbedContentResponse(
-        embeddings=[types.ContentEmbedding(values=list(v)) for v in vectors]
+        embeddings=[types.ContentEmbedding(values=list(v), statistics=statistics) for v in vectors]
     )
