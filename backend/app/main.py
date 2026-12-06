@@ -24,12 +24,13 @@ def create_app() -> FastAPI:
     # One limiter per app, in memory (spec, section 4). Tests replace it to control the clock.
     app.state.rate_limiter = SlidingWindowRateLimiter()
 
-    @app.get("/healthz", operation_id="healthz", tags=["saude"])
-    def healthz() -> HealthResponse:
+    # Not /healthz: Cloud Run reserves paths ending in "z" and answers 404 itself.
+    @app.get("/health", operation_id="health", tags=["saude"])
+    def health() -> HealthResponse:
         return HealthResponse(status="ok")
 
     # Authentication sits on the whole /v1 router, so a route added later cannot forget it.
-    # /healthz stays outside on purpose (the contract marks it `security: []`).
+    # /health stays outside on purpose (the contract marks it `security: []`).
     v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_client)])
     v1.include_router(cidades.router)
     v1.include_router(conversas.router)

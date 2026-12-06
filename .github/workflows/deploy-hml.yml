@@ -166,11 +166,11 @@ jobs:
             --region "${GCP_REGION}" \
             --wait
 
-      - name: Smoke test /healthz
+      - name: Smoke test /health
         env:
           API_URL: ${{ steps.tf.outputs.api_service_url }}
         run: |
-          url="${API_URL%/}/healthz"
+          url="${API_URL%/}/health"
           attempts=5
           delay=5
           for attempt in $(seq 1 "${attempts}"); do

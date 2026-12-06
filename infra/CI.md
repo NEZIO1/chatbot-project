@@ -59,7 +59,7 @@ Dois deploys nunca rodam juntos: o grupo de `concurrency` é `deploy-hml`, sem `
 3. Constrói e envia `<region>-docker.pkg.dev/<projeto>/chatbot/api:<sha do commit>`. A imagem `web` só é construída se existir `frontend/Dockerfile`. Sem ela, o Terraform recebe a imagem pública `us-docker.pkg.dev/cloudrun/container/hello`.
 4. `terraform init` com o bucket das variáveis e prefixo `infra`, e `terraform apply -auto-approve` com as tags novas. As variáveis do Terraform entram por `TF_VAR_*` (e não por `-var`), então uma variável ainda não declarada em `infra/` é ignorada em vez de quebrar o `apply`.
 5. Lê as saídas `api_service_url` e `migrate_job_name` e executa o job `migrate` com `--wait`. Se a migração falhar, o workflow fica vermelho.
-6. Smoke test: `GET <api_service_url>/healthz`, até 5 tentativas, com espera de 5, 10, 20 e 40 segundos entre elas (o primeiro acesso pode pegar a instância fria).
+6. Smoke test: `GET <api_service_url>/health`, até 5 tentativas, com espera de 5, 10, 20 e 40 segundos entre elas (o primeiro acesso pode pegar a instância fria).
 
 Falha em qualquer passo deixa o workflow vermelho. Não há rollback automático: para voltar, reverta o commit por PR, e o merge dispara um novo deploy.
 

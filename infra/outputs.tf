@@ -34,7 +34,7 @@ output "web_service_account_email" {
 }
 
 output "api_service_url" {
-  description = "Public URL of the Cloud Run api service. The pipeline calls GET /healthz on it as the smoke test."
+  description = "Public URL of the Cloud Run api service. The pipeline calls GET /health on it as the smoke test."
   value       = google_cloud_run_v2_service.api.uri
 }
 

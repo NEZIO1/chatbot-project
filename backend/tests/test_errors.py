@@ -139,7 +139,7 @@ def test_unknown_path_returns_404_problem_json(client: TestClient):
 
 
 def test_wrong_method_returns_405_problem_json_with_allow_header(client: TestClient):
-    response = client.post("/healthz")
+    response = client.post("/health")
 
     assert response.status_code == 405
     assert response.headers["content-type"] == PROBLEM_JSON

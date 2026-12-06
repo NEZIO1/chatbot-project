@@ -171,7 +171,7 @@ gcloud beta run domain-mappings describe \
 Em `status.conditions`, o mapeamento está pronto quando `Ready` é `True`. Depois:
 
 ```bash
-curl -sI https://api.chatbot.hml.vhmac.com/healthz
+curl -sI https://api.chatbot.hml.vhmac.com/health
 ```
 
 A saída `mapping_resource_records` (`terraform output`) mostra o que o Google pede como registro DNS, para comparar com o CNAME criado. O mapeamento de domínio do Cloud Run ainda está em preview (o risco foi aceito na spec).
