@@ -148,14 +148,16 @@ O modelo recebe o prompt de sistema, as mensagens recentes e a pergunta. A cada 
 ### Ferramentas
 
 1. `buscar_trechos(consulta, cidade?, desde?, ate?)`: busca híbrida. Roda a busca full-text do Postgres e a busca vetorial, junta os dois rankings com Reciprocal Rank Fusion e devolve os 8 melhores trechos com id, cidade, data e texto.
-2. `consultar_licitacoes(cidade?, modalidade?, desde?, ate?, texto_objeto?, ordenar_por?, limite?)`: consulta a tabela `licitacoes` com SQL parametrizado. `cidade`, `modalidade` e `ordenar_por` são `enum`. `limite` vai no máximo a 20. Cada linha traz o `chunk_id` de origem para poder ser citada.
-3. `ler_trecho(trecho_id)`: devolve o trecho inteiro e os vizinhos, para o agente conferir antes de afirmar.
+2. `consultar_licitacoes(cidade?, modalidade?, desde?, ate?, texto_objeto?, ordenar_por?, limite?)`: consulta a tabela `licitacoes` com SQL parametrizado. `cidade`, `modalidade` e `ordenar_por` são `enum`. `limite` vai no máximo a 20. Cada linha traz a fonte do trecho de origem, para poder ser citada. Junto das linhas vem um resumo de todas as licitações que passam no filtro (total, quantas têm valor, soma, maior e menor valor), para que perguntas de total e contagem não dependam de o modelo somar linhas.
+3. `ler_trecho(fonte)`: devolve o trecho inteiro e os vizinhos, para o agente conferir antes de afirmar.
 
 O modelo nunca escreve SQL. Ele só preenche filtros de uma consulta escrita por nós, o que evita injection e consultas imprevisíveis.
 
+O modelo também nunca vê o id de um trecho. Cada trecho que uma ferramenta devolve ganha um número de fonte (1, 2, 3...), que vale só para a pergunta atual, e o servidor guarda a relação entre número e trecho.
+
 ### Citações
 
-O prompt pede que toda afirmação tirada dos diários cite a fonte no formato `[n]`, onde `n` aponta para um trecho recebido de uma ferramenta. Antes de devolver a resposta, o servidor confere cada citação. Se o trecho não veio de uma ferramenta nesta pergunta, a citação é removida e o caso vai para o log. A taxa de citações válidas é uma das métricas dos evals.
+O prompt pede que toda afirmação tirada dos diários cite a fonte no formato `[n]`, com o número de fonte que a ferramenta devolveu. No fim da resposta, o servidor confere cada `[n]`. Número que veio de uma ferramenta nesta pergunta vira citação: evento `citation` e item em `citacoes`. Número que não veio não vira citação e vai para o log. O marcador continua no texto como texto comum, porque o texto já saiu no streaming. A taxa de citações válidas é uma das métricas dos evals.
 
 ### Quando não sabe
 
@@ -173,7 +175,8 @@ Escolhidos em 2026-12-05. Listamos o Model Garden do projeto e chamamos cada can
 - O LLM fica atrás da interface `LLMClient` e o embedder atrás de `Embedder`. Trocar de modelo é mudança de configuração (nome do modelo e endpoint em `Settings`), não de código.
 - O endpoint `global` do Gemini custa 10% menos que o regional. Os dados são públicos, então não há exigência de região para o processamento.
 - O vetor tem 768 dimensões, o mesmo tamanho da coluna `vector(768)` do banco. Os trechos são gravados com `task_type = RETRIEVAL_DOCUMENT` e a pergunta é convertida com `RETRIEVAL_QUERY`.
-- A API `aiplatform.googleapis.com` foi ligada à mão no dia da escolha. A A1 a declara no Terraform, junto com o papel `roles/aiplatform.user` da service account `backend`.
+- A API `aiplatform.googleapis.com` foi ligada à mão no dia da escolha. Ela e o papel `roles/aiplatform.user` da service account `backend` estão no Terraform (`infra/apis.tf` e `infra/iam.tf`).
+- O `gemini-embedding-001` aceita um texto por requisição (documentação do Vertex). A cota do projeto para ele no `us-central1` é de 50 mil tokens de entrada por minuto. No endpoint `global`, a cota é de 100 mil requisições por minuto. A A1 mede a vazão nos dois e, se o `global` funcionar, a configuração e esta seção passam para ele.
 
 Candidatos que ficaram de fora:
 
@@ -191,7 +194,7 @@ Custo estimado, com o volume medido na ingestão (88 trechos por diário e cerca
 | Embeddings da ingestão | US$ 0,25 a 0,35 por mês |
 | Extração de licitações | cerca de US$ 0,40 por mês, supondo 30% dos trechos candidatos |
 | Perguntas no chat | cerca de US$ 0,0033 por pergunta (10 mil tokens de entrada e 500 de saída, com até 5 rodadas), ou US$ 3,30 a cada mil perguntas |
-| Carga inicial desde 2026-09-01 | menos de US$ 1, uma vez |
+| Carga inicial desde 2026-09-01 | cerca de US$ 2,40, uma vez: 110 diários, US$ 1,15 de embeddings e US$ 1,25 de extração |
 
 Os preços vêm da Cloud Billing Catalog API, consultada em 2026-12-05. O SKU do `gemini-embedding-001` aparece no catálogo como "Large Text Embedding Model", e a ligação entre os dois nomes é inferência nossa.
 
