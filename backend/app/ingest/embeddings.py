@@ -7,10 +7,19 @@ from typing import Protocol
 
 
 class Embedder(Protocol):
-    """Turns texts into vectors. The real implementation (a provider adapter) comes with task A1."""
+    """Turns texts into vectors. The real implementation is `app.llm.vertex_embeddings`.
+
+    Models trained for retrieval embed a document and a question differently (that is what the
+    provider's "task type" selects), so the two uses have two methods. Using `embed` for a
+    question, or the other way round, silently degrades the search.
+    """
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """One vector per text, in the same order."""
+        """One vector per text, in the same order. For the documents stored in the database."""
+        ...
+
+    def embed_query(self, text: str) -> list[float]:
+        """The vector of a user question, to search the vectors made by `embed`."""
         ...
 
 
@@ -29,6 +38,11 @@ class FakeEmbedder:
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         return [self._vector(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        # The fake has no notion of task type: the same text gives the same vector either way, so
+        # a test can search for the exact text of a stored chunk and find it.
+        return self._vector(text)
 
     def _vector(self, text: str) -> list[float]:
         # Seeding with a SHA-256 digest (not hash()) keeps the result stable across processes.
