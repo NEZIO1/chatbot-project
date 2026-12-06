@@ -1,0 +1,227 @@
+import threading
+import time
+
+import pytest
+
+from app.ingest.embeddings import Embedder
+from app.llm.base import LLMProviderError, LLMResponseError
+from app.llm.vertex_embeddings import VertexEmbedder
+from tests.llm.fake_genai import FakeGenaiClient, api_error, embedding_response
+
+DIM = 8
+
+
+class Sleeper:
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    def __call__(self, seconds: float) -> None:
+        self.delays.append(seconds)  # list.append is atomic: safe from several threads
+
+
+def vector_of(text: str, dim: int = DIM) -> list[float]:
+    """A vector that identifies the text: the first value is its length, the rest is constant."""
+    return [float(len(text))] + [0.5] * (dim - 1)
+
+
+def echo(text, config):
+    return embedding_response(vector_of(text))
+
+
+def make_embedder(fake: FakeGenaiClient, sleeper: Sleeper | None = None, **kwargs):
+    kwargs.setdefault("dim", DIM)
+    kwargs.setdefault("concurrency", 4)
+    return VertexEmbedder(fake, model="embed-test", sleep=sleeper or Sleeper(), **kwargs)
+
+
+def test_adapter_satisfies_the_embedder_protocol():
+    embedder: Embedder = make_embedder(FakeGenaiClient())  # static check
+
+    assert embedder is not None
+
+
+def test_one_request_per_text_for_documents_with_the_document_task_type_and_dimension():
+    fake = FakeGenaiClient(embed=echo)
+
+    make_embedder(fake).embed(["um", "dois", "três"])
+
+    assert sorted(c.contents for c in fake.embed_calls) == ["dois", "três", "um"]  # one text each
+    for call in fake.embed_calls:
+        assert call.model == "embed-test"
+        assert call.config.task_type == "RETRIEVAL_DOCUMENT"
+        assert call.config.output_dimensionality == DIM
+
+
+def test_embed_query_uses_the_query_task_type_and_returns_one_flat_vector():
+    fake = FakeGenaiClient(embed=echo)
+
+    vector = make_embedder(fake).embed_query("merenda escolar")
+
+    assert vector == vector_of("merenda escolar")
+    (call,) = fake.embed_calls
+    assert call.contents == "merenda escolar"
+    assert call.config.task_type == "RETRIEVAL_QUERY"
+    assert call.config.output_dimensionality == DIM
+
+
+def test_vectors_come_back_in_the_order_of_the_texts_not_of_the_responses():
+    texts = [f"{'x' * n}" for n in range(1, 13)]
+
+    def slow_for_the_first_ones(text, config):
+        time.sleep(0.03 * (13 - len(text)))  # the first texts finish last
+        return embedding_response(vector_of(text))
+
+    fake = FakeGenaiClient(embed=slow_for_the_first_ones)
+
+    vectors = make_embedder(fake, concurrency=6).embed(texts)
+
+    assert [v[0] for v in vectors] == [float(len(t)) for t in texts]
+
+
+def test_requests_really_run_in_parallel_up_to_the_limit():
+    # A barrier of 3 only opens when 3 requests are in flight together: it times out (and the test
+    # fails) if the embedder sends them one at a time.
+    barrier = threading.Barrier(3, timeout=5)
+
+    def wait_for_the_others(text, config):
+        barrier.wait()
+        return embedding_response(vector_of(text))
+
+    fake = FakeGenaiClient(embed=wait_for_the_others)
+
+    vectors = make_embedder(fake, concurrency=3).embed(["a", "b", "c"])
+
+    assert len(vectors) == 3
+
+
+def test_never_more_requests_in_flight_than_the_limit():
+    lock = threading.Lock()
+    state = {"now": 0, "peak": 0}
+
+    def track(text, config):
+        with lock:
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
+        time.sleep(0.02)
+        with lock:
+            state["now"] -= 1
+        return embedding_response(vector_of(text))
+
+    fake = FakeGenaiClient(embed=track)
+
+    make_embedder(fake, concurrency=3).embed([str(n) for n in range(20)])
+
+    assert 1 < state["peak"] <= 3
+
+
+def test_an_empty_batch_makes_no_request():
+    fake = FakeGenaiClient(embed=echo)
+
+    assert make_embedder(fake).embed([]) == []
+    assert fake.embed_calls == []
+
+
+# --- the dimension is checked -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("wrong", [DIM - 1, DIM + 1, 3072])
+def test_a_vector_with_another_dimension_is_an_error_not_something_stored(wrong):
+    fake = FakeGenaiClient(embed=lambda text, config: embedding_response(vector_of(text, wrong)))
+
+    with pytest.raises(LLMResponseError, match=f"{wrong}"):
+        make_embedder(fake).embed(["a"])
+
+
+def test_the_dimension_is_checked_for_a_query_too():
+    fake = FakeGenaiClient(embed=lambda text, config: embedding_response(vector_of(text, 3)))
+
+    with pytest.raises(LLMResponseError):
+        make_embedder(fake).embed_query("a")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [embedding_response(), embedding_response([1.0] * DIM, [1.0] * DIM)],
+    ids=["no embedding", "two embeddings for one text"],
+)
+def test_an_answer_that_does_not_hold_exactly_one_vector_is_an_error(answer):
+    fake = FakeGenaiClient(embed=lambda text, config: answer)
+
+    with pytest.raises(LLMResponseError):
+        make_embedder(fake).embed(["a"])
+
+
+def test_a_vector_without_values_is_an_error():
+    from google.genai import types
+
+    answer = types.EmbedContentResponse(embeddings=[types.ContentEmbedding(values=None)])
+    fake = FakeGenaiClient(embed=lambda text, config: answer)
+
+    with pytest.raises(LLMResponseError):
+        make_embedder(fake).embed(["a"])
+
+
+def test_the_error_message_does_not_contain_the_text():
+    fake = FakeGenaiClient(embed=lambda text, config: embedding_response(vector_of(text, 3)))
+
+    with pytest.raises(LLMResponseError) as excinfo:
+        make_embedder(fake).embed(["texto-do-diario-sigiloso"])
+
+    assert "sigiloso" not in str(excinfo.value)
+
+
+# --- retry --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("code", [429, 503])
+def test_a_transient_error_retries_only_that_request_with_growing_waits(code):
+    attempts: dict[str, int] = {}
+
+    def flaky(text, config):
+        attempts[text] = attempts.get(text, 0) + 1
+        if text == "b" and attempts[text] <= 2:
+            raise api_error(code)
+        return embedding_response(vector_of(text))
+
+    fake = FakeGenaiClient(embed=flaky)
+    sleeper = Sleeper()
+
+    vectors = make_embedder(fake, sleeper, backoff_s=0.5).embed(["a", "b", "c"])
+
+    assert [v[0] for v in vectors] == [1.0, 1.0, 1.0]
+    assert attempts == {"a": 1, "b": 3, "c": 1}
+    assert sleeper.delays == [0.5, 1.0]
+
+
+def test_after_three_attempts_the_provider_error_is_raised():
+    fake = FakeGenaiClient(embed=lambda text, config: (_ for _ in ()).throw(api_error(429)))
+    sleeper = Sleeper()
+
+    with pytest.raises(LLMProviderError, match="429") as excinfo:
+        make_embedder(fake, sleeper).embed_query("a")
+
+    assert len(fake.embed_calls) == 3
+    assert len(sleeper.delays) == 2
+    assert "SECRET-PROMPT-ECHO" not in str(excinfo.value)
+
+
+def test_a_400_fails_at_once_and_the_pending_requests_are_not_sent():
+    def reject(text, config):
+        time.sleep(0.005)  # slow enough that the main thread cancels the queue before it drains
+        raise api_error(400, "INVALID_ARGUMENT")
+
+    fake = FakeGenaiClient(embed=reject)
+    sleeper = Sleeper()
+
+    with pytest.raises(LLMProviderError, match="400"):
+        make_embedder(fake, sleeper, concurrency=1).embed([str(n) for n in range(50)])
+
+    assert sleeper.delays == []
+    assert len(fake.embed_calls) < 50  # cancelled instead of sending the rest of the batch
+
+
+def test_invalid_settings_are_rejected_upfront():
+    with pytest.raises(ValueError):
+        make_embedder(FakeGenaiClient(), concurrency=0)
+    with pytest.raises(ValueError):
+        make_embedder(FakeGenaiClient(), dim=0)
