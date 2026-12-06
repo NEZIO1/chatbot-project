@@ -44,3 +44,25 @@ def test_fake_embedder_satisfies_the_protocol():
     embedder: Embedder = FakeEmbedder(dim=4)  # a type checker would reject a mismatch here
 
     assert len(embedder.embed(["x"])[0]) == 4
+
+
+def test_embed_query_is_deterministic_and_has_the_requested_dimension():
+    embedder = FakeEmbedder(dim=64)
+
+    vector = embedder.embed_query("merenda escolar")
+
+    assert len(vector) == 64
+    assert vector == FakeEmbedder(dim=64).embed_query("merenda escolar")
+
+
+def test_embed_query_of_a_text_equals_its_document_vector():
+    # Same text, same vector: a test can search for the exact text of a stored chunk and find it.
+    embedder = FakeEmbedder(dim=32)
+
+    assert embedder.embed_query("pregão eletrônico") == embedder.embed(["pregão eletrônico"])[0]
+
+
+def test_embed_query_returns_one_flat_vector_not_a_batch():
+    vector = FakeEmbedder(dim=8).embed_query("x")
+
+    assert all(isinstance(x, float) for x in vector)
