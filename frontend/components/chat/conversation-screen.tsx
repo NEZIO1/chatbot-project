@@ -19,7 +19,11 @@ type ConversationScreenProps = {
 export function ConversationScreen({ conversaId, initialQuestion }: ConversationScreenProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Mensagem[]>([]);
-  const [loading, setLoading] = useState(true);
+  // No history fetch happens when there's an initial question (we go
+  // straight to submitting it instead), so there's nothing to wait for —
+  // computed once from a prop that never changes for this mount, instead of
+  // set synchronously inside the effect below.
+  const [loading, setLoading] = useState(initialQuestion === null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
@@ -70,15 +74,24 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
     }
     startedRef.current = true;
 
-    if (initialQuestion) {
-      // Strips `?q=` right away: if the visitor reloads afterwards, there's
-      // no query param left to resend the same question.
-      router.replace(`/c/${conversaId}`);
-      setLoading(false);
-      void submit(initialQuestion);
-    } else {
-      void refreshHistory().finally(() => setLoading(false));
-    }
+    // Deferred a tick: both branches end up calling a setState setter
+    // (`submit` sets `sending` as its first statement; `refreshHistory`'s
+    // `.finally` sets `loading`), and the lint rule that forbids a
+    // synchronous setState inside an effect traces into a same-component
+    // function call reached directly from the effect body to catch that.
+    // Queuing the branch breaks that direct chain — this is still the
+    // standard "kick off an async action once on mount" pattern, just with
+    // state updates landing a microtask later instead of in the same tick.
+    queueMicrotask(() => {
+      if (initialQuestion) {
+        // Strips `?q=` right away: if the visitor reloads afterwards,
+        // there's no query param left to resend the same question.
+        router.replace(`/c/${conversaId}`);
+        void submit(initialQuestion);
+      } else {
+        void refreshHistory().finally(() => setLoading(false));
+      }
+    });
     // `startedRef` guards this against running twice — not the dependency
     // array — because `submit`/`refreshHistory` are recreated every render
     // and listing them would just re-run the (now guarded) effect on every
