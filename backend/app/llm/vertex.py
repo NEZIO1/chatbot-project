@@ -35,7 +35,7 @@ from app.llm._vertex_common import (
     TRANSIENT_ERRORS,
     RetryPolicy,
     describe_error,
-    new_genai_client,
+    genai_client_from_settings,
     provider_error,
 )
 from app.llm.base import (
@@ -83,10 +83,8 @@ class VertexLLMClient:
 
     @classmethod
     def from_settings(cls, settings: Settings, *, timeout_s: float = 60.0) -> Self:
-        if settings.gcp_project_id is None:
-            raise ValueError("GCP_PROJECT_ID is not set: the real LLM provider is off")
-        client = new_genai_client(
-            project=settings.gcp_project_id, location=settings.llm_location, timeout_s=timeout_s
+        client = genai_client_from_settings(
+            settings, location=settings.llm_location, timeout_s=timeout_s
         )
         return cls(client, model=settings.llm_model, thinking_level=settings.llm_thinking_level)
 
@@ -138,7 +136,7 @@ class VertexLLMClient:
                 # was yielded, and a new sample would not continue it.
                 if delivered or not self._retry.should_retry(exc, attempt):
                     logger.error(
-                        "Vertex AI stream_chat failed (%s) after %d attempt(s), delivered=%s",
+                        "Gemini stream_chat failed (%s) after %d attempt(s), delivered=%s",
                         describe_error(exc),
                         attempt,
                         delivered,
@@ -311,7 +309,7 @@ def _log_usage(
 ) -> None:
     report = _usage_report(usage)
     logger.info(
-        "Vertex AI %s done: model=%s tokens_in=%s tokens_out=%s seconds=%.2f",
+        "Gemini %s done: model=%s tokens_in=%s tokens_out=%s seconds=%.2f",
         operation,
         model,
         report.tokens_entrada if report else None,

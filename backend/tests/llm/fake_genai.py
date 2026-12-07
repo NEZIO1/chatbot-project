@@ -1,6 +1,6 @@
 """A stand-in for `google.genai.Client`, so the Vertex adapters are tested without any network.
 
-It exposes only what the adapters use: `client.models.generate_content`,
+It exposes only what the adapters use: `client.vertexai`, `client.models.generate_content`,
 `client.models.embed_content` and `client.aio.models.generate_content_stream`. Responses are
 real `google.genai.types` objects, so the tests also check that the adapters read the SDK's
 actual field names.
@@ -143,13 +143,17 @@ class _Aio:
 
 
 class FakeGenaiClient:
+    """`vertexai=False` stands for a client built with an API key (Gemini Developer API)."""
+
     def __init__(
         self,
         *,
         generate: list[Any] = (),
         stream: list[Any] = (),
         embed: Callable[[str, Any], Any] | None = None,
+        vertexai: bool = True,
     ) -> None:
+        self.vertexai = vertexai
         self.models = FakeModels(list(generate), embed)
         self.aio = _Aio(FakeAioModels(list(stream)))
 

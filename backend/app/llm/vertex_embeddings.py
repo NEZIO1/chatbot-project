@@ -31,7 +31,7 @@ from google import genai
 from google.genai import types
 
 from app.config import Settings
-from app.llm._vertex_common import RetryPolicy, new_genai_client
+from app.llm._vertex_common import RetryPolicy, genai_client_from_settings
 from app.llm.base import LLMResponseError
 
 logger = logging.getLogger(__name__)
@@ -130,12 +130,8 @@ class VertexEmbedder:
 
     @classmethod
     def from_settings(cls, settings: Settings, *, timeout_s: float = 60.0) -> Self:
-        if settings.gcp_project_id is None:
-            raise ValueError("GCP_PROJECT_ID is not set: the real embedding provider is off")
-        client = new_genai_client(
-            project=settings.gcp_project_id,
-            location=settings.embedding_location,
-            timeout_s=timeout_s,
+        client = genai_client_from_settings(
+            settings, location=settings.embedding_location, timeout_s=timeout_s
         )
         return cls(
             client,

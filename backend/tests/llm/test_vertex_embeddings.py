@@ -283,3 +283,42 @@ def test_requests_go_through_the_predict_method_not_embed_content():
     make_embedder(fake).embed_query("c")
 
     assert fake.models.embed_api_types == [types.EmbeddingApiType.PREDICT] * 3
+
+
+# --- which client `from_settings` builds ---------------------------------------------------------
+
+
+def test_from_settings_with_an_api_key_builds_an_api_key_client(monkeypatch):
+    from app.config import Settings
+    from app.llm import _vertex_common
+
+    seen: dict = {}
+    monkeypatch.setattr(_vertex_common.genai, "Client", lambda **kwargs: seen.update(kwargs))
+    settings = Settings(_env_file=None, gemini_api_key="chave-de-teste", embedding_dim=DIM)
+
+    VertexEmbedder.from_settings(settings)
+
+    assert seen["api_key"] == "chave-de-teste"
+    assert seen["vertexai"] is False
+    assert "project" not in seen
+
+
+def test_from_settings_with_only_a_project_still_builds_the_vertex_client(monkeypatch):
+    from app.config import Settings
+    from app.llm import _vertex_common
+
+    seen: dict = {}
+    monkeypatch.setattr(_vertex_common.genai, "Client", lambda **kwargs: seen.update(kwargs))
+
+    VertexEmbedder.from_settings(Settings(_env_file=None, gcp_project_id="meu-projeto"))
+
+    assert seen["vertexai"] is True
+    assert seen["project"] == "meu-projeto"
+    assert seen["location"] == "us-central1"  # the embedding location, not the LLM one
+
+
+def test_from_settings_without_a_key_or_a_project_is_refused():
+    from app.config import Settings
+
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        VertexEmbedder.from_settings(Settings(_env_file=None))

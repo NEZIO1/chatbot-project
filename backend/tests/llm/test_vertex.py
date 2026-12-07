@@ -656,3 +656,54 @@ def test_by_default_the_llm_tries_five_times_with_waits_of_up_to_8_seconds():
 
     assert len(fake.generate_calls) == 5
     assert sleeper.delays == [1.0, 2.0, 4.0, 8.0]
+
+
+# --- API-key mode (Gemini Developer API) --------------------------------------------------------
+
+
+def test_the_calls_are_the_same_with_a_client_built_from_an_api_key():
+    # The generation API is the same on both providers, so only the client differs.
+    fake = FakeGenaiClient(vertexai=False, generate=[response(text_part('{"nome": "Rex"}'))])
+
+    result = make_client(fake).complete_json("sys", "user", Pet)
+
+    assert result == Pet(nome="Rex")
+    (call,) = fake.generate_calls
+    assert call.config.response_mime_type == "application/json"
+
+
+def test_from_settings_with_an_api_key_builds_an_api_key_client(monkeypatch):
+    from app.config import Settings
+    from app.llm import _vertex_common
+
+    seen: dict = {}
+    monkeypatch.setattr(_vertex_common.genai, "Client", lambda **kwargs: seen.update(kwargs))
+    settings = Settings(_env_file=None, gemini_api_key="chave-de-teste", llm_model="modelo-x")
+
+    client = VertexLLMClient.from_settings(settings)
+
+    assert seen["api_key"] == "chave-de-teste"
+    assert seen["vertexai"] is False
+    assert "project" not in seen
+    assert client._model == "modelo-x"
+
+
+def test_from_settings_with_only_a_project_still_builds_the_vertex_client(monkeypatch):
+    from app.config import Settings
+    from app.llm import _vertex_common
+
+    seen: dict = {}
+    monkeypatch.setattr(_vertex_common.genai, "Client", lambda **kwargs: seen.update(kwargs))
+
+    VertexLLMClient.from_settings(Settings(_env_file=None, gcp_project_id="meu-projeto"))
+
+    assert seen["vertexai"] is True
+    assert seen["project"] == "meu-projeto"
+    assert seen["location"] == "global"  # the LLM location, not the embedding one
+
+
+def test_from_settings_without_a_key_or_a_project_is_refused():
+    from app.config import Settings
+
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        VertexLLMClient.from_settings(Settings(_env_file=None))

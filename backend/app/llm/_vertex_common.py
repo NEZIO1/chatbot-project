@@ -1,4 +1,7 @@
-"""Pieces shared by the Vertex AI adapters: the SDK client, error handling and retries.
+"""Pieces shared by the Gemini adapters: the SDK client, error handling and retries.
+
+The adapters work on Vertex AI (Application Default Credentials) or on the Gemini Developer API
+(an API key). `genai_client_from_settings` is the one place that picks between them.
 
 This is one of the few modules that import the Google SDK. Nothing outside `app/llm/` does.
 """
@@ -14,6 +17,7 @@ from google import genai
 from google.auth.exceptions import DefaultCredentialsError
 from google.genai import errors, types
 
+from app.config import Settings
 from app.llm.base import LLMProviderError
 
 logger = logging.getLogger(__name__)
@@ -45,6 +49,41 @@ def new_genai_client(*, project: str, location: str, timeout_s: float) -> genai.
             "No Google credentials found. On a laptop, run `gcloud auth application-default "
             "login`; on Cloud Run, the service account of the service provides them."
         ) from None
+
+
+def new_api_key_client(*, api_key: str, timeout_s: float) -> genai.Client:
+    """A Gemini Developer API client (AI Studio, prepaid), authenticated with an API key.
+
+    `vertexai=False` is explicit so that `GOOGLE_GENAI_USE_VERTEXAI` in the environment cannot flip
+    the client to Vertex. There is no project or location here: the models are global. The key
+    travels in a request header and is never logged by this package. The SDK's own retries stay
+    off, as in `new_genai_client`.
+    """
+    return genai.Client(
+        vertexai=False,
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
+    )
+
+
+def genai_client_from_settings(
+    settings: Settings, *, location: str, timeout_s: float
+) -> genai.Client:
+    """The SDK client of the configured provider: the API key when set, otherwise Vertex AI.
+
+    `location` is the Vertex location of the caller (the LLM and the embeddings use different
+    ones) and is ignored in API-key mode. The adapters tell the two modes apart by
+    `client.vertexai`, so this is the only place that decides.
+    """
+    if settings.gemini_api_key is not None:
+        return new_api_key_client(
+            api_key=settings.gemini_api_key.get_secret_value(), timeout_s=timeout_s
+        )
+    if settings.gcp_project_id is None:
+        raise ValueError(
+            "Neither GEMINI_API_KEY nor GCP_PROJECT_ID is set: the real providers are off"
+        )
+    return new_genai_client(project=settings.gcp_project_id, location=location, timeout_s=timeout_s)
 
 
 # The 403 Vertex AI answers while it gates a billing account. On 2026-12-06 it came and went for
@@ -102,7 +141,7 @@ class RetryPolicy:
 
     def log_retry(self, operation: str, exc: BaseException, attempt: int) -> None:
         logger.warning(
-            "Vertex AI %s failed (%s), attempt %d/%d, retrying in %.1fs",
+            "Gemini %s failed (%s), attempt %d/%d, retrying in %.1fs",
             operation,
             describe_error(exc),
             attempt,
@@ -119,7 +158,7 @@ class RetryPolicy:
             except TRANSIENT_ERRORS as exc:
                 if not self.should_retry(exc, attempt):
                     logger.error(
-                        "Vertex AI %s failed (%s) after %d attempt(s)",
+                        "Gemini %s failed (%s) after %d attempt(s)",
                         operation,
                         describe_error(exc),
                         attempt,

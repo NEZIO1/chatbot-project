@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.config import Settings, get_settings
 
@@ -75,3 +75,60 @@ def test_a_blank_gcp_project_id_means_no_project(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("GCP_PROJECT_ID", blank)
 
     assert Settings(_env_file=None).gcp_project_id is None
+
+
+# --- Gemini API key ----------------------------------------------------------------------------
+
+
+def test_the_gemini_api_key_is_off_by_default(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.gemini_api_key is None
+    assert settings.real_providers_enabled is False
+
+
+def test_the_gemini_api_key_comes_from_the_environment_as_a_secret(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "chave-de-teste")
+
+    settings = Settings(_env_file=None)
+
+    assert isinstance(settings.gemini_api_key, SecretStr)
+    assert settings.gemini_api_key.get_secret_value() == "chave-de-teste"
+    assert settings.real_providers_enabled is True
+
+
+def test_the_gemini_api_key_never_shows_in_repr_or_str(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "chave-de-teste")
+
+    settings = Settings(_env_file=None)
+
+    assert "chave-de-teste" not in repr(settings)
+    assert "chave-de-teste" not in str(settings)
+    assert "chave-de-teste" not in repr(settings.model_dump())
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n"])
+def test_a_blank_gemini_api_key_means_no_key(monkeypatch: pytest.MonkeyPatch, blank: str):
+    # Same reason as the blank project: an empty variable must not look like a configured key.
+    monkeypatch.setenv("GEMINI_API_KEY", blank)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.gemini_api_key is None
+    assert settings.real_providers_enabled is False
+
+
+def test_the_whitespace_around_the_gemini_api_key_is_dropped(monkeypatch: pytest.MonkeyPatch):
+    # A secret created with `echo` carries a trailing newline, which would break the header.
+    monkeypatch.setenv("GEMINI_API_KEY", "chave-de-teste\n")
+
+    assert Settings(_env_file=None).gemini_api_key.get_secret_value() == "chave-de-teste"
+
+
+def test_a_google_project_alone_also_enables_the_real_providers(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GCP_PROJECT_ID", "meu-projeto")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    assert Settings(_env_file=None).real_providers_enabled is True

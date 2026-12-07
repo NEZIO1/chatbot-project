@@ -93,8 +93,12 @@ def main() -> int:
     if not project:
         print("Erro: defina GCP_PROJECT_ID no ambiente.", file=sys.stderr)
         return 2
-    # database_url is required by Settings but the smoke never touches the database.
-    settings = Settings(database_url="postgresql+psycopg://unused", gcp_project_id=project)
+    # database_url is required by Settings but the smoke never touches the database. The API key is
+    # cleared on purpose: this script checks Vertex AI, and a GEMINI_API_KEY in the environment
+    # would silently switch it to the Gemini Developer API.
+    settings = Settings(
+        database_url="postgresql+psycopg://unused", gcp_project_id=project, gemini_api_key=None
+    )
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     # Expected on a laptop (ADC of `gcloud auth application-default login` has no quota project):
     # the project is passed explicitly to the SDK, so the warning only adds noise here.
