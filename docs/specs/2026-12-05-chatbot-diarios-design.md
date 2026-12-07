@@ -23,7 +23,9 @@ O projeto é peça de portfólio para vaga de AI Engineer. Por isso, além de fu
 
 ### Fora do escopo do MVP
 
-Login de usuário final, alertas por e-mail, outras cidades, app mobile, ambiente de produção separado (o MVP tem só homologação). Ficam no README como próximos passos.
+Cadastro aberto de usuários, alertas por e-mail, outras cidades, app mobile, ambiente de produção separado (o MVP tem só homologação). Ficam no README como próximos passos.
+
+O site, porém, não é público: só entram os e-mails liberados (seção 4, "Acesso ao site").
 
 ## 2. Fonte de dados
 
@@ -98,6 +100,18 @@ Header `Authorization: Bearer <chave>`. Uma chave por cliente (`web`, `postman`,
 A API não habilita CORS, porque nenhum navegador a chama diretamente. Quem chama é o servidor do Next.js, o Postman e o script de evals, e nenhum deles passa por CORS.
 
 Cada cliente só enxerga as conversas que ele criou. Conversa de outro cliente devolve 404.
+
+### Acesso ao site
+
+Decidido em 2026-12-06. O hml é demonstração de portfólio, e cada pergunta gasta a Gemini API, que é paga. Por isso o site só abre para uma lista de e-mails, hoje os dos dois donos.
+
+- Login com Google pelo Auth.js v5 (`next-auth`, tag `beta` no npm) dentro do Next.js. A sessão fica num cookie criptografado (JWT), sem banco, e vale 7 dias.
+- Os e-mails liberados vêm da variável `ALLOWED_EMAILS`, separados por vírgula e comparados em minúsculas. Só conta e-mail verificado pelo Google (`email_verified`). Lista vazia ou ausente: ninguém entra. Isso é falha fechada (fail closed).
+- A lista é conferida no login e de novo a cada requisição. Tirar um e-mail da lista corta o acesso no deploy seguinte, sem esperar a sessão vencer.
+- O `proxy.ts` do Next bloqueia tudo, menos `/entrar`, `/api/auth/*` e arquivos estáticos. Página sem sessão redireciona para `/entrar`. Rota `/api/*` sem sessão recebe 401 em `application/problem+json`. Cada rota BFF confere a sessão de novo, porque o proxy não deve ser a única barreira (defesa em profundidade).
+- Segunda barreira, no Google: a tela de consentimento do OAuth fica em modo de teste, com os mesmos e-mails como usuários de teste. O Google recusa qualquer outra conta antes de ela chegar ao site.
+- O serviço `web` continua aberto para `allUsers` no Cloud Run, porque a barreira fica no app. A API não muda: ela já só aceita a chave do BFF.
+- Os e-mails não entram no repositório. Eles ficam na variável `WEB_ALLOWED_EMAILS` do GitHub, que o pipeline passa ao Terraform.
 
 ### Limites
 
@@ -268,14 +282,15 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Cloud Run, serviço `web` | 1 | Next.js com BFF |
 | Cloud Run, jobs `ingest` e `migrate` | 2 | ingestão diária e migrações do banco a cada deploy |
 | Cloud Scheduler | 1 gatilho | dispara o job |
-| Secret Manager | 4 segredos | URL do banco com a senha (`database-url`), a senha pura que a VM lê no boot (`db-password`), chave `web` do BFF (`api-key-web`) e chave da Gemini API (`gemini-api-key`, exigida pelo provedor que o projeto passou a usar, ver seção 8) |
-| Service accounts | 3 | `backend` (Gemini API pela chave, Vertex como reserva, segredos `database-url` e `gemini-api-key`), `web` (só o segredo da chave) e `db` (a VM do banco: lê `db-password`, grava backups, puxa a imagem) |
+| Secret Manager | 6 segredos | URL do banco com a senha (`database-url`), a senha pura que a VM lê no boot (`db-password`), chave `web` do BFF (`api-key-web`), chave da Gemini API (`gemini-api-key`, exigida pelo provedor que o projeto passou a usar, ver seção 8), chave que assina as sessões do site (`auth-secret`) e segredo do cliente OAuth do Google (`google-oauth-client-secret`), os dois do login (seção 4, "Acesso ao site") |
+| Service accounts | 3 | `backend` (Gemini API pela chave, Vertex como reserva, segredos `database-url` e `gemini-api-key`), `web` (a chave do BFF e os dois segredos do login) e `db` (a VM do banco: lê `db-password`, grava backups, puxa a imagem) |
 | Alerta de orçamento | 1 | avisos em 50%, 90% e 100% do orçamento mensal |
 | Artifact Registry | 1 repositório | imagens Docker da `api` e do `web` |
 | Bucket no Cloud Storage | 1 | estado remoto do Terraform, com versionamento e acesso público bloqueado |
 | Workload Identity Federation | 1 pool + 1 provider | o GitHub Actions entra no GCP sem chave JSON |
 | Service accounts do CI | 2 | `github-planner` (leitura, usada nos PRs) e `github-deployer` (escrita, só na `master`) |
 | Mapeamento de domínio do Cloud Run | 2 | `chatbot.hml.vhmac.com` (web) e `api.chatbot.hml.vhmac.com` (api) |
+| Cliente OAuth do Google (Google Auth Platform) | 1 | login do site. Criado à mão no console, porque não tem recurso no Terraform nem comando no `gcloud`. Público externo em modo de teste, com os e-mails liberados como usuários de teste |
 | Registros DNS na Hostinger | 2 CNAME | apontam os subdomínios para o Google (a verificação do domínio é manual, ver "Domínio") |
 
 O Cloud Run se conecta ao banco pela VPC, com Direct VPC egress: cada instância pega um IP da sub-rede e fala com o IP interno fixo da VM. Só o tráfego para endereços privados entra na VPC (`PRIVATE_RANGES_ONLY`), então a Gemini API, o Vertex AI e a API do Querido Diário seguem pelo caminho normal e não existe Cloud NAT. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
@@ -353,4 +368,6 @@ Não fazem parte do MVP: load balancer, Cloud NAT, conector Serverless VPC Acces
 | Direct VPC egress em vez do conector Serverless VPC Access | o conector cobra como VMs ligadas o mês inteiro. O Direct VPC egress não tem recurso próprio para cobrar |
 | Disco de dados separado do disco de boot | a VM pode ser recriada (sistema novo, `cloud-init` novo) sem perder dados |
 | Túnel IAP para administrar o banco | criar chave de API e rodar `psql` no notebook, sem abrir a porta 5432 para a internet e sem imprimir a chave no Cloud Logging, como faria um job do Cloud Run |
+| Login Google com lista de e-mails no app em vez do IAP | não conseguimos confirmar na documentação oficial que o IAP direto no Cloud Run funciona em projeto sem organização e com mapeamento de domínio. O caminho garantido seria um load balancer, por cerca de US$ 18 por mês. O login no app é grátis e funciona nos dois endereços do site |
+| Auth.js v5 em vez de Better Auth | sessão sem banco e callback `signIn` documentado para recusar e-mail fora da lista. O Better Auth é o recomendado para projeto novo desde que absorveu o Auth.js (setembro de 2025), mas a forma de recusar login no modo sem banco não está documentada. Contrapartida aceita: o v5 ainda sai com a tag `beta` no npm |
 | DNS da Hostinger aplicado só localmente | o token controla o domínio inteiro e não deve ficar num repositório de terceiros |
