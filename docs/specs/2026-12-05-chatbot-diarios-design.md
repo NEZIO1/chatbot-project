@@ -137,7 +137,7 @@ A dimensão da coluna `embedding` depende do modelo de embedding escolhido (seç
    - o JSON é validado com Pydantic. Se falhar, tenta uma vez. Se falhar de novo, o chunk é registrado no log e segue sem extração;
    - campo que não aparece no texto fica nulo. O prompt proíbe estimar valor.
 
-Comandos: `ingest run` (incremental, usado pelo job) e `ingest backfill --desde AAAA-MM-DD`. Com `GCP_PROJECT_ID` definido, os dois usam o embedder e o LLM do Vertex. Sem ele, só rodam com `--dev`, usando provedores falsos. Sem a flag eles se recusam a rodar, para o job agendado não gravar dado falso no banco de produção: o diário gravado é pulado pelo hash e nunca seria refeito.
+Comandos: `ingest run` (incremental, usado pelo job) e `ingest backfill --desde AAAA-MM-DD`. Com `GEMINI_API_KEY` ou `GCP_PROJECT_ID` definido, os dois usam o embedder e o LLM reais (a chave da Gemini API vale primeiro, ver seção 8). Sem nenhum dos dois, só rodam com `--dev`, usando provedores falsos. Sem a flag eles se recusam a rodar, para o job agendado não gravar dado falso no banco de produção: o diário gravado é pulado pelo hash e nunca seria refeito.
 
 ## 7. Agente
 
@@ -167,17 +167,21 @@ O agente responde somente com base no que as ferramentas trouxeram. Sem evidênc
 
 Escolhidos em 2026-12-05. Listamos o Model Garden do projeto e chamamos cada candidato uma vez, com uma pergunta em português e a ferramenta `buscar_trechos` declarada.
 
-| Uso | Modelo | Endpoint | Preço de tabela |
+| Uso | Modelo | Endpoint (Vertex) | Preço de tabela |
 |---|---|---|---|
 | LLM (agente e extração de licitações) | `gemini-3.1-flash-lite` | `global` | US$ 0,25 por 1M tokens de entrada e US$ 1,50 por 1M de saída |
 | Embeddings | `gemini-embedding-001`, com `outputDimensionality = 768` | `us-central1` | US$ 0,15 por 1M tokens |
 
+- Provedor: o projeto usa a Gemini API (Google AI Studio, pré-pago), autenticada por chave de API, e não o Vertex AI. A conta de faturamento do projeto é de teste gratuito, e o crédito de teste não paga chamadas generativas do Vertex AI (regra do Google para contas de teste abertas depois de 2026-11-16). O sintoma é o 403 "Access requires an eligible paid billing account", descrito mais abaixo. Na Gemini API, com a chave, o `gemini-3.1-flash-lite` e o `gemini-3.5-flash` responderam 200 em todas as chamadas de teste, e o `gemini-embedding-001` devolveu 768 dimensões.
+- A chave fica no Secret Manager, no segredo `gemini-api-key`, e entra no `api` e no job `ingest` como `GEMINI_API_KEY`. Com a chave definida, o backend usa a Gemini API para o LLM e para os embeddings. O `GCP_PROJECT_ID` (Vertex) só vale quando a chave não existe, então o Vertex continua no código como caminho de volta, para quando a conta tiver faturamento pago. Os nomes dos modelos são os mesmos nos dois provedores. O endpoint e o local da tabela acima só valem no Vertex: na Gemini API não há escolha de local.
 - O LLM fica atrás da interface `LLMClient` e o embedder atrás de `Embedder`. Trocar de modelo é mudança de configuração (nome do modelo e endpoint em `Settings`), não de código.
 - O endpoint `global` do Gemini custa 10% menos que o regional. Os dados são públicos, então não há exigência de região para o processamento.
 - O vetor tem 768 dimensões, o mesmo tamanho da coluna `vector(768)` do banco. Os trechos são gravados com `task_type = RETRIEVAL_DOCUMENT` e a pergunta é convertida com `RETRIEVAL_QUERY`.
 - A API `aiplatform.googleapis.com` foi ligada à mão no dia da escolha. Ela e o papel `roles/aiplatform.user` da service account `backend` estão no Terraform (`infra/apis.tf` e `infra/iam.tf`).
-- O `gemini-embedding-001` aceita um texto por requisição, com até 2.048 tokens. O que passa disso é cortado sem erro (documentação do Vertex). No endpoint `global` ele respondeu 404 para este projeto (medido na A1), então os embeddings ficam no `us-central1`, onde a cota é de 50 mil tokens de entrada por minuto.
-- As chamadas de embedding usam o método `predict` da API, e não o `embedContent`. Em 2026-12-06, o `embedContent` respondeu 403 ("an eligible paid billing account") para esse modelo, e o `predict` respondeu 200.
+- No Vertex, o `gemini-embedding-001` aceita um texto por requisição, com até 2.048 tokens. O que passa disso é cortado sem erro (documentação do Vertex). No endpoint `global` ele respondeu 404 para este projeto (medido na A1), então os embeddings ficam no `us-central1`, onde a cota é de 50 mil tokens de entrada por minuto.
+- No Vertex, as chamadas de embedding usam o método `predict` da API, e não o `embedContent`. Em 2026-12-06, o `embedContent` respondeu 403 ("an eligible paid billing account") para esse modelo, e o `predict` respondeu 200.
+- Na Gemini API, o embedder chama o `embed_content` público do SDK, com `outputDimensionality = 768` e os mesmos `task_type`. Continua sendo um texto por requisição, em paralelo, para manter o ritmo, as tentativas e a falha de um texto separados dos demais. Essa API não devolve contagem de tokens por texto (nem `statistics` nem `usage_metadata`, medido em 2026-12-06), então o controle de ritmo fica com a estimativa de caracteres por token, sem o ajuste que o Vertex permite. Um texto de 12 mil caracteres, cerca de três vezes o limite, voltou com 200 e sem sinal de corte, então o corte também não é detectável. Os chunks de até 2.000 caracteres ficam abaixo do limite.
+- A cota de 50 mil tokens por minuto é do Vertex, no `us-central1`. A Gemini API tem a sua, que depende do nível do projeto e aparece no AI Studio, e que ainda não conferimos. Enquanto isso, o ritmo segue em 45 mil tokens por minuto (`embedding_tokens_por_minuto`), que é seguro e pode subir por variável de ambiente quando a cota for conhecida.
 - O texto dos diários é mais denso do que a seção 6 supunha. Na A1 passamos dois diários inteiros de novembro pelo embedder: o de Contagem teve 1,98 caracteres por token e o de Betim, 2,92. A mediana por chunk ficou em 1.202 e 1.011 tokens. No de Contagem, 20 dos 81 chunks eram tabelas de números com 2.186 a 2.889 tokens e foram cortados no limite; no de Betim, nenhum. Isso foi com chunks de 3.200 caracteres. Com 2.000, os seis chunks mais numéricos de um diário de cada cidade ficaram em no máximo 1.765 tokens, sem corte.
 - Com essa densidade, a cota comporta cerca de 35 chunks por minuto. O embedder controla o próprio ritmo a 45 mil tokens por minuto (`embedding_tokens_por_minuto`), 10% abaixo da cota: cada requisição reserva a sua vez, em vez de disparar e esperar o 429. Na medição, o ritmo real ficou em 44 mil tokens por minuto.
 
@@ -201,7 +205,7 @@ Custo estimado com o volume do Querido Diário (39,9 MB de texto em 110 diários
 
 Os preços vêm da Cloud Billing Catalog API, consultada em 2026-12-05. O SKU do `gemini-embedding-001` aparece no catálogo como "Large Text Embedding Model", e a ligação entre os dois nomes é inferência nossa.
 
-A conta de faturamento pode barrar os modelos de geração. Em 2026-12-06 todos os modelos Gemini testados (`gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-3-flash-preview`, `gemini-4-argon` e `gemini-4-hydrogen`) responderam 403 com a mensagem "Access requires an eligible paid billing account in a supported region". Os embeddings continuaram funcionando pelo `predict`. Sem o LLM, a ingestão para no primeiro chunk candidato e o diário não é gravado.
+A conta de faturamento pode barrar os modelos de geração. Em 2026-12-06 todos os modelos Gemini testados (`gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-3-flash-preview`, `gemini-4-argon` e `gemini-4-hydrogen`) responderam 403 com a mensagem "Access requires an eligible paid billing account in a supported region". Os embeddings continuaram funcionando pelo `predict`. Sem o LLM, a ingestão para no primeiro chunk candidato e o diário não é gravado. É o motivo da troca para a Gemini API descrita no início desta seção.
 
 Risco conhecido: modelos pequenos são mais fracos em tool calling. No teste de escolha, o `gemini-3.1-flash-lite` chamou a ferramenta certa com os argumentos certos (`cidade: "Betim"`, `consulta: "merenda escolar"`), mas uma chamada não é uma avaliação. Os evals (seção 9) medem o acerto. Se ele ficar baixo, a primeira troca é para o `gemini-3.5-flash`, e o README registra a comparação.
 
@@ -264,8 +268,8 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Cloud Run, serviço `web` | 1 | Next.js com BFF |
 | Cloud Run, jobs `ingest` e `migrate` | 2 | ingestão diária e migrações do banco a cada deploy |
 | Cloud Scheduler | 1 gatilho | dispara o job |
-| Secret Manager | 3 segredos | URL do banco com a senha (`database-url`), a senha pura que a VM lê no boot (`db-password`) e chave `web` do BFF (`api-key-web`). Um quarto só se o modelo escolhido exigir chave própria |
-| Service accounts | 3 | `backend` (Vertex, segredos), `web` (só o segredo da chave) e `db` (a VM do banco: lê `db-password`, grava backups, puxa a imagem) |
+| Secret Manager | 4 segredos | URL do banco com a senha (`database-url`), a senha pura que a VM lê no boot (`db-password`), chave `web` do BFF (`api-key-web`) e chave da Gemini API (`gemini-api-key`, exigida pelo provedor que o projeto passou a usar, ver seção 8) |
+| Service accounts | 3 | `backend` (Gemini API pela chave, Vertex como reserva, segredos `database-url` e `gemini-api-key`), `web` (só o segredo da chave) e `db` (a VM do banco: lê `db-password`, grava backups, puxa a imagem) |
 | Alerta de orçamento | 1 | avisos em 50%, 90% e 100% do orçamento mensal |
 | Artifact Registry | 1 repositório | imagens Docker da `api` e do `web` |
 | Bucket no Cloud Storage | 1 | estado remoto do Terraform, com versionamento e acesso público bloqueado |
@@ -274,7 +278,7 @@ Lista completa. Recurso fora dela precisa de motivo escrito nesta seção.
 | Mapeamento de domínio do Cloud Run | 2 | `chatbot.hml.vhmac.com` (web) e `api.chatbot.hml.vhmac.com` (api) |
 | Registros DNS na Hostinger | 2 CNAME | apontam os subdomínios para o Google (a verificação do domínio é manual, ver "Domínio") |
 
-O Cloud Run se conecta ao banco pela VPC, com Direct VPC egress: cada instância pega um IP da sub-rede e fala com o IP interno fixo da VM. Só o tráfego para endereços privados entra na VPC (`PRIVATE_RANGES_ONLY`), então Vertex AI e a API do Querido Diário seguem pelo caminho normal e não existe Cloud NAT. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
+O Cloud Run se conecta ao banco pela VPC, com Direct VPC egress: cada instância pega um IP da sub-rede e fala com o IP interno fixo da VM. Só o tráfego para endereços privados entra na VPC (`PRIVATE_RANGES_ONLY`), então a Gemini API, o Vertex AI e a API do Querido Diário seguem pelo caminho normal e não existe Cloud NAT. Os serviços rodam com no máximo 2 instâncias e escalam a zero.
 
 ### Banco
 
@@ -295,7 +299,7 @@ Toda a infra é declarada em Terraform, em `infra/`. Nenhum recurso é criado pe
 - `infra/`: o resto (APIs, rede, VM do banco, bucket de backup, Artifact Registry, service accounts, segredos, Cloud Run, Scheduler), com estado remoto no bucket (prefixo `infra`). É a camada que o CI aplica.
 - `infra/dominio/`: registros DNS na Hostinger (provider `hostinger/hostinger`) e mapeamentos de domínio do Cloud Run. Aplicada só localmente por @euvhmac, porque o token da Hostinger controla o domínio inteiro, inclusive o e-mail, e não pode virar segredo de um repositório de outra pessoa. Esses registros quase nunca mudam.
 - Arquivos planos por assunto (`db.tf`, `run_api.tf`, `iam.tf`...), sem módulos próprios. Com um ambiente só, módulo é abstração sem uso.
-- A senha do banco é gerada pelo Terraform (`random_password`) e gravada no Secret Manager. Ela também fica no estado, que por isso mora num bucket privado e versionado. As API keys não passam pelo Terraform: o Terraform cria o segredo vazio e o valor é gravado depois, pelo comando de criação de chave.
+- A senha do banco é gerada pelo Terraform (`random_password`) e gravada no Secret Manager. Ela também fica no estado, que por isso mora num bucket privado e versionado. As API keys não passam pelo Terraform: o Terraform cria o segredo vazio e o valor é gravado depois, pelo comando de criação de chave. A chave da Gemini API segue a mesma regra, com uma diferença: o segredo `gemini-api-key` foi criado à mão antes de existir no Terraform, e um bloco `import` o adota no primeiro `apply`. O valor continua sendo gravado à mão e nunca entra no estado.
 - `infra/bootstrap/` e `infra/dominio/` são aplicadas por @euvhmac na máquina dele, sempre depois de um `plan` revisado. `infra/` é aplicada pelo CI no merge.
 
 ### CI/CD
