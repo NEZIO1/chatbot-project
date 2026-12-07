@@ -6,11 +6,13 @@ import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { ApiError, createConversation } from "@/lib/client-api";
 
-// Same examples as `docs/specs/2026-12-05-chatbot-diarios-design.md`, seção 1.
+// Dentro do período que o hml tem de verdade (01 a 04/12/2026 por enquanto — a carga
+// completa da spec ainda não rodou). Uma pergunta fora desse período sempre volta "não
+// encontrei", o que estraga a primeira impressão de quem acabou de abrir o site.
 const PERGUNTAS_EXEMPLO = [
-  "Quais licitações de pavimentação Betim abriu em novembro?",
-  "Qual a maior licitação de Contagem desde setembro?",
-  "O que saiu sobre merenda escolar no diário de Contagem da semana passada?",
+  "Quais licitações de saúde Contagem publicou em dezembro?",
+  "Qual a maior licitação de Betim no começo de dezembro?",
+  "O que saiu sobre medicamentos nos diários de Contagem?",
 ];
 
 export default function Home() {

@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { formatDateOnlyBR } from "@/lib/dates";
 import type { Cidade } from "@/lib/types";
 
+// The contract's `Cidade` only carries the last gazette's date, not the first — so the start
+// of the coverage can't come from `GET /api/cidades`. Hardcoded for now: the current hml load
+// (a portfolio snapshot, not the full backfill from the spec) starts 01/12/2026 for both
+// cities. Update this once the real backfill (C1) runs further back, or move it to the API if
+// it ever needs to change more than once.
+const COBERTURA_DESDE = "01/12/2026";
+
 /**
  * Fixed header (UI spec, "Layout da tela de chat"): product name plus a
  * discreet badge with the data coverage (cities and last gazette date, from
@@ -51,7 +58,7 @@ export function Header() {
           {cidades
             .map((cidade) =>
               cidade.ultimo_diario
-                ? `${cidade.nome} até ${formatDateOnlyBR(cidade.ultimo_diario)}`
+                ? `${cidade.nome} ${COBERTURA_DESDE} a ${formatDateOnlyBR(cidade.ultimo_diario)}`
                 : cidade.nome,
             )
             .join(" · ")}
