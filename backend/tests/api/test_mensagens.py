@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from app.agent.fake import FakeAgentRunner
+from app.agent.loop import ToolLoopRunner
 from app.agent.runner import CitationEvent, DoneEvent, ErrorEvent, TokenEvent, ToolCallEvent
 from app.api import mensagens
 from app.api.mensagens import AnswerRun, get_agent_runner, wants_event_stream
@@ -22,6 +23,9 @@ from app.api.schemas import Uso
 from app.config import Settings, get_settings
 from app.db.models import Mensagem
 from app.db.session import get_session
+from app.llm.base import LLMProviderError, TextDelta, ToolCallRequest, UsageReport
+from app.llm.fake import FakeLLMClient
+from tests.busca_seed import EmbedderFixo, vetor
 
 PATH = "/v1/conversas/{conversa_id}/mensagens"
 MISSING_ID = "a1b2c3d4-0000-4000-8000-000000000000"
@@ -907,3 +911,171 @@ def test_a_question_of_only_nul_and_spaces_is_empty():
     with pytest.raises(mensagens.ProblemError) as excinfo:
         mensagens.validar_pergunta(" \x00 \x00 ", 1000)
     assert excinfo.value.detail == "A pergunta não pode ser vazia."
+
+
+# --- the real agent behind the endpoint ----------------------------------------------------------
+#
+# `ToolLoopRunner` over a scripted LLM and the test database: the whole path from the HTTP request
+# to the stored answer, with no model and no network.
+
+
+def tool_round(consulta="licitação", id="call-1"):
+    call = ToolCallRequest(id=id, name="buscar_trechos", args={"consulta": consulta})
+    return [call, UsageReport(100, 10)]
+
+
+def answer_round(*pieces):
+    return [*(TextDelta(piece) for piece in pieces), UsageReport(50, 5)]
+
+
+def use_tool_loop(app, db_session, *rounds):
+    """Wire a real `ToolLoopRunner` into the endpoint, over an LLM that plays `rounds`."""
+    llm = FakeLLMClient(rounds=rounds)
+    runner = ToolLoopRunner(db_session, llm, EmbedderFixo(vetor(1.0)), Settings(_env_file=None))
+    use_runner(app, runner)
+    return llm
+
+
+@pytest.fixture
+def aviso(factories):
+    """A chunk whose embedding is the vector the test embedder gives to every question."""
+    diario = factories.diario(cidade_ibge="3118601", data=datetime(2026, 10, 14).date())
+    return factories.chunk(diario, texto="Aviso de licitação.", ordem=0)
+
+
+def test_the_real_agent_streams_tool_call_tokens_citation_and_done_in_order(
+    app, http, contract, caller, conversa, aviso, db_session
+):
+    use_tool_loop(app, db_session, tool_round(), answer_round("Há um aviso ", "de licitação [1]."))
+
+    events = sse_events(http, contract, caller, conversa)
+
+    assert [name for name, _ in events] == ["tool_call", "token", "token", "citation", "done"]
+    assert events[0][1] == {"ferramenta": "buscar_trechos", "argumentos": {"consulta": "licitação"}}
+    citation = events[3][1]
+    assert citation["trecho_id"] == str(aviso.id)
+    assert events[4][1]["uso"] == {"tokens_entrada": 150, "tokens_saida": 15}
+    # The citation opens the chunk it points to.
+    trecho = http.get(f"/v1/trechos/{citation['trecho_id']}", headers=caller.headers)
+    assert trecho.status_code == 200
+    assert trecho.json()["texto"] == "Aviso de licitação."
+
+
+def test_the_real_agent_answers_json_with_the_text_citations_and_usage(
+    app, http, contract, caller, conversa, aviso, db_session
+):
+    use_tool_loop(app, db_session, tool_round(), answer_round("Há um aviso [1]."))
+
+    response = post_message(http, caller, conversa)
+
+    contract.assert_response(response, "POST", PATH)
+    body = response.json()
+    assert body["conteudo"] == "Há um aviso [1]."
+    assert [c["trecho_id"] for c in body["citacoes"]] == [str(aviso.id)]
+    assert body["uso"] == {"tokens_entrada": 150, "tokens_saida": 15}
+    resposta = stored(db_session, conversa)[1]
+    assert (resposta.conteudo, resposta.citacoes) == (body["conteudo"], body["citacoes"])
+
+
+def test_a_marker_the_tools_never_returned_stays_in_the_text_without_a_citation(
+    app, http, contract, caller, conversa, aviso, db_session
+):
+    use_tool_loop(app, db_session, tool_round(), answer_round("Um fato [1] e um inventado [9]."))
+
+    response = post_message(http, caller, conversa)
+
+    contract.assert_response(response, "POST", PATH)
+    assert response.json()["conteudo"] == "Um fato [1] e um inventado [9]."
+    assert [c["n"] for c in response.json()["citacoes"]] == [1]
+
+
+def test_a_provider_failure_is_a_503_in_json_and_the_question_stays(
+    app, http, contract, caller, conversa, db_session
+):
+    use_tool_loop(app, db_session, [LLMProviderError("HTTP 503 UNAVAILABLE: secret detail")])
+
+    response = post_message(http, caller, conversa)
+
+    contract.assert_response(response, "POST", PATH)
+    assert response.status_code == 503
+    assert response.json()["detail"] == UNAVAILABLE
+    assert "secret" not in response.text
+    assert [m.papel for m in stored(db_session, conversa)] == ["usuario"]
+
+
+def test_a_provider_failure_in_the_middle_of_a_stream_ends_with_an_error_event(
+    app, http, contract, caller, conversa, db_session
+):
+    use_tool_loop(app, db_session, [TextDelta("Começo "), LLMProviderError("stream cut")])
+
+    events = sse_events(http, contract, caller, conversa)
+
+    assert [name for name, _ in events] == ["token", "error"]
+    assert events[1][1]["detail"] == UNAVAILABLE
+    assert [m.papel for m in stored(db_session, conversa)] == ["usuario"]
+
+
+# --- which agent the endpoint uses ---------------------------------------------------------------
+
+
+@pytest.fixture
+def no_providers_built(monkeypatch):
+    """Every call that would build a real provider client is counted, and returns a stub."""
+    built = []
+
+    def fake_llm(cls, settings, **kwargs):
+        built.append(("llm", settings.gcp_project_id))
+        return FakeLLMClient(rounds=[answer_round("Resposta do agente real.")])
+
+    def fake_embedder(cls, settings, **kwargs):
+        built.append(("embedder", settings.gcp_project_id))
+        return EmbedderFixo(vetor(1.0))
+
+    monkeypatch.setattr(mensagens.VertexLLMClient, "from_settings", classmethod(fake_llm))
+    monkeypatch.setattr(mensagens.VertexEmbedder, "from_settings", classmethod(fake_embedder))
+    monkeypatch.setattr(mensagens, "_providers", {})  # a cache of its own for the test
+    return built
+
+
+def test_without_a_google_project_the_endpoint_keeps_the_fake_agent(db_session, no_providers_built):
+    runner = get_agent_runner(db_session, Settings(_env_file=None))
+
+    assert isinstance(runner, FakeAgentRunner)
+    assert no_providers_built == []
+
+
+def test_with_a_google_project_the_endpoint_uses_the_tool_loop(db_session, no_providers_built):
+    runner = get_agent_runner(db_session, Settings(_env_file=None, gcp_project_id="meu-projeto"))
+
+    assert isinstance(runner, ToolLoopRunner)
+    assert sorted(no_providers_built) == [("embedder", "meu-projeto"), ("llm", "meu-projeto")]
+
+
+def test_the_provider_clients_are_built_once_and_shared_by_the_requests(
+    db_session, no_providers_built
+):
+    settings = Settings(_env_file=None, gcp_project_id="meu-projeto")
+
+    first = get_agent_runner(db_session, settings)
+    second = get_agent_runner(db_session, settings)
+
+    assert first is not second  # the runner holds the session of its request
+    assert len(no_providers_built) == 2  # one LLM client and one embedder, not four
+
+
+def test_another_project_gets_its_own_clients(db_session, no_providers_built):
+    get_agent_runner(db_session, Settings(_env_file=None, gcp_project_id="um"))
+    get_agent_runner(db_session, Settings(_env_file=None, gcp_project_id="dois"))
+
+    assert len(no_providers_built) == 4
+
+
+def test_the_endpoint_answers_with_the_real_agent_when_a_google_project_is_set(
+    app, http, contract, caller, conversa, no_providers_built
+):
+    use_settings(app, gcp_project_id="meu-projeto")  # no runner override: the real dependency
+
+    response = post_message(http, caller, conversa)
+
+    contract.assert_response(response, "POST", PATH)
+    assert response.json()["conteudo"] == "Resposta do agente real."

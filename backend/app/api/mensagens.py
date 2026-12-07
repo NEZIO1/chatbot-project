@@ -16,6 +16,7 @@ Order of work for one question:
 """
 
 import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from datetime import UTC, datetime
@@ -31,6 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
 from app.agent.fake import FakeAgentRunner
+from app.agent.loop import ToolLoopRunner
 from app.agent.runner import (
     AgentEvent,
     AgentRunner,
@@ -49,8 +51,13 @@ from app.api.common import (
 from app.api.conversas import get_own_conversa
 from app.api.schemas import Citacao, EventoDone, NovaMensagem, Problema, Uso
 from app.api.schemas import Mensagem as MensagemSchema
+from app.config import Settings
 from app.db import models
 from app.errors import ProblemError, problem_body
+from app.ingest.embeddings import Embedder
+from app.llm.base import LLMClient
+from app.llm.vertex import VertexLLMClient
+from app.llm.vertex_embeddings import VertexEmbedder
 from app.ratelimit import rate_limited
 
 logger = logging.getLogger(__name__)
@@ -70,9 +77,45 @@ TIMEOUT_DETAIL = "O assistente demorou demais para responder. Tente novamente."
 INTERNAL_DETAIL = "Erro interno do servidor. Tente novamente em instantes."
 
 
-def get_agent_runner(session: SessionDep) -> AgentRunner:
-    """The agent that answers questions. Tests (and the real agent, later) override this."""
-    return FakeAgentRunner(session, token_delay_s=FAKE_TOKEN_DELAY_S)
+# The provider clients of the real agent, built on the first question and kept for the life of the
+# process: a client holds a connection pool and the embedder holds the pacer of the token quota, and
+# both only work as intended when every request shares them. Keyed by the settings they are built
+# from, so another configuration (a test) never gets clients made for this one.
+_providers_lock = threading.Lock()
+_providers: dict[tuple[object, ...], tuple[LLMClient, Embedder]] = {}
+
+
+def _vertex_providers(settings: Settings) -> tuple[LLMClient, Embedder]:
+    key = (
+        settings.gcp_project_id,
+        settings.llm_model,
+        settings.llm_location,
+        settings.llm_thinking_level,
+        settings.embedding_model,
+        settings.embedding_location,
+        settings.embedding_dim,
+        settings.embedding_concorrencia,
+        settings.embedding_tokens_por_minuto,
+    )
+    with _providers_lock:
+        if key not in _providers:
+            _providers[key] = (
+                VertexLLMClient.from_settings(settings),
+                VertexEmbedder.from_settings(settings),
+            )
+        return _providers[key]
+
+
+def get_agent_runner(session: SessionDep, settings: SettingsDep) -> AgentRunner:
+    """The agent that answers questions: the real one when a Google project is configured.
+
+    Without `GCP_PROJECT_ID` it is the fake agent, so the front and the tests run with no Google
+    credential. Tests override this dependency to plug in a scripted runner.
+    """
+    if settings.gcp_project_id is None:
+        return FakeAgentRunner(session, token_delay_s=FAKE_TOKEN_DELAY_S)
+    llm, embedder = _vertex_providers(settings)
+    return ToolLoopRunner(session, llm, embedder, settings)
 
 
 RunnerDep = Annotated[AgentRunner, Depends(get_agent_runner)]
