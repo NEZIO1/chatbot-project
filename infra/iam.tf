@@ -54,6 +54,20 @@ resource "google_secret_manager_secret_iam_member" "web_api_key_web" {
   member    = "serviceAccount:${google_service_account.web.email}"
 }
 
+# The two secrets of the site login (spec, section 4, "Acesso ao site"), read by the web
+# service only.
+resource "google_secret_manager_secret_iam_member" "web_auth_secret" {
+  secret_id = google_secret_manager_secret.auth_secret.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.web.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "web_google_oauth_client_secret" {
+  secret_id = google_secret_manager_secret.google_oauth_client_secret.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.web.email}"
+}
+
 # The database VM reads the password at boot with its own metadata-server token, so the
 # password never sits in instance metadata (which the planner, a viewer, can read).
 resource "google_secret_manager_secret_iam_member" "db_db_password" {
