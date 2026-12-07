@@ -95,6 +95,18 @@ resource "google_cloud_run_v2_job" "jobs" {
           }
         }
 
+        # The pacer of the embeddings (spec, section 8). The default, 45,000, is the Vertex AI
+        # quota; on the Gemini Developer API, paid tier 1, gemini-embedding-001 allows 1M tokens
+        # and 3,000 requests per minute (AI Studio, 2026-12-06). 90% of it leaves headroom.
+        dynamic "env" {
+          for_each = each.value.gemini_key ? [1] : []
+
+          content {
+            name  = "EMBEDDING_TOKENS_POR_MINUTO"
+            value = "900000"
+          }
+        }
+
         # The Vertex AI fallback, as in the api service. `migrate` does not use it, but the
         # two jobs share one template.
         env {
