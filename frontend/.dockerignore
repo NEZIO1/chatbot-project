@@ -1,0 +1,16 @@
+# Local caches and deps: the image installs its own, then keeps only the
+# standalone output (.next/standalone), never this full node_modules.
+node_modules
+.next
+
+# Secrets and local config never enter an image layer (Cloud Run injects them at runtime).
+.env
+.env.*
+
+# Not needed at runtime.
+*.test.ts
+vitest.config.ts
+CLAUDE.md
+Dockerfile
+.dockerignore
+.git
