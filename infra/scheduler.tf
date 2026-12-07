@@ -21,6 +21,11 @@ resource "google_cloud_scheduler_job" "ingest_daily" {
   schedule  = "0 7 * * *"
   time_zone = "America/Sao_Paulo"
 
+  # Paused on 2026-12-06: the project is a portfolio demo, and the owner wants the Gemini API
+  # spent only on chat questions. Every run extracts licitacoes and embeds new chunks, which
+  # costs tokens. The data loaded up to 2026-12-04 stays. Set to false to resume daily loads.
+  paused = true
+
   # The Admin API answers right away with a long-running operation, so the call
   # itself is short even though the job runs for up to an hour.
   attempt_deadline = "180s"
