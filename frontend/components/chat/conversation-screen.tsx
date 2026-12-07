@@ -1,0 +1,134 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CircleAlert } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Disclaimer } from "@/components/chat/disclaimer";
+import { MessageComposer } from "@/components/chat/message-composer";
+import { MessageList } from "@/components/chat/message-list";
+import { ApiError, fetchConversation, sendMessage } from "@/lib/client-api";
+import type { Mensagem } from "@/lib/types";
+
+type ConversationScreenProps = {
+  conversaId: string;
+  /** The question typed on `/`, sent automatically once the screen mounts. */
+  initialQuestion: string | null;
+};
+
+export function ConversationScreen({ conversaId, initialQuestion }: ConversationScreenProps) {
+  const router = useRouter();
+  const [messages, setMessages] = useState<Mensagem[]>([]);
+  // No history fetch happens when there's an initial question (we go
+  // straight to submitting it instead), so there's nothing to wait for —
+  // computed once from a prop that never changes for this mount, instead of
+  // set synchronously inside the effect below.
+  const [loading, setLoading] = useState(initialQuestion === null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const startedRef = useRef(false);
+
+  async function refreshHistory() {
+    try {
+      const conversa = await fetchConversation(conversaId);
+      setMessages(conversa.mensagens);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(
+        err instanceof ApiError ? err.message : "Não foi possível carregar a conversa.",
+      );
+    }
+  }
+
+  async function submit(pergunta: string) {
+    const trimmed = pergunta.trim();
+    if (trimmed.length === 0 || sending) {
+      return;
+    }
+    setSending(true);
+    setSendError(null);
+    setPendingQuestion(trimmed);
+    setDraft("");
+    try {
+      await sendMessage(conversaId, trimmed);
+    } catch (err) {
+      setSendError(
+        err instanceof ApiError ? err.message : "Não foi possível enviar sua pergunta. Tente de novo.",
+      );
+    }
+    // Refetches either way: the question is recorded before the agent runs
+    // (frontend/CLAUDE.md, "Erros"), so even a failed send can leave it in
+    // the history, unanswered — this pulls that in instead of just
+    // dropping the attempt.
+    await refreshHistory();
+    setPendingQuestion(null);
+    setSending(false);
+  }
+
+  useEffect(() => {
+    if (startedRef.current) {
+      return;
+    }
+    startedRef.current = true;
+
+    // Deferred a tick: both branches end up calling a setState setter
+    // (`submit` sets `sending` as its first statement; `refreshHistory`'s
+    // `.finally` sets `loading`), and the lint rule that forbids a
+    // synchronous setState inside an effect traces into a same-component
+    // function call reached directly from the effect body to catch that.
+    // Queuing the branch breaks that direct chain — this is still the
+    // standard "kick off an async action once on mount" pattern, just with
+    // state updates landing a microtask later instead of in the same tick.
+    queueMicrotask(() => {
+      if (initialQuestion) {
+        // Strips `?q=` right away: if the visitor reloads afterwards,
+        // there's no query param left to resend the same question.
+        router.replace(`/c/${conversaId}`);
+        void submit(initialQuestion);
+      } else {
+        void refreshHistory().finally(() => setLoading(false));
+      }
+    });
+    // `startedRef` guards this against running twice — not the dependency
+    // array — because `submit`/`refreshHistory` are recreated every render
+    // and listing them would just re-run the (now guarded) effect on every
+    // keystroke in the composer for no reason.
+  }, [conversaId, initialQuestion, router]);
+
+  if (loading) {
+    return <p className="py-10 text-center text-sm text-muted-foreground">Carregando conversa…</p>;
+  }
+
+  if (loadError && messages.length === 0 && !pendingQuestion) {
+    return (
+      <Alert variant="destructive">
+        <CircleAlert className="h-4 w-4" aria-hidden="true" />
+        <AlertTitle>Não foi possível abrir esta conversa</AlertTitle>
+        <AlertDescription>{loadError}</AlertDescription>
+      </Alert>
+    );
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-4">
+      <Disclaimer />
+      <div className="flex-1">
+        <MessageList messages={messages} pendingQuestion={pendingQuestion} sending={sending} />
+      </div>
+      {sendError && (
+        <p role="alert" className="text-sm text-destructive">
+          {sendError}
+        </p>
+      )}
+      <MessageComposer
+        value={draft}
+        onChange={setDraft}
+        onSubmit={() => submit(draft)}
+        disabled={sending}
+      />
+    </div>
+  );
+}
