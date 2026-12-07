@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
 import { toolCallStatusText } from "@/components/chat/status-line";
 import { ApiError, fetchConversation, streamMessage } from "@/lib/client-api";
-import type { Mensagem } from "@/lib/types";
+import type { Citacao, Feedback, Mensagem } from "@/lib/types";
 
 type ConversationScreenProps = {
   conversaId: string;
@@ -37,6 +38,12 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   // Tokens accumulated so far for the in-flight reply.
   const [streamText, setStreamText] = useState("");
+  // `citation` events received so far for the in-flight reply, keyed by `n`
+  // — lets a `[n]` marker become clickable as soon as its citation arrives,
+  // even before `done` (frontend/CLAUDE.md, "Citações e feedback").
+  const [streamCitations, setStreamCitations] = useState<Map<number, Citacao>>(new Map());
+  // The citation whose panel is open; `null` means the panel is closed.
+  const [selectedCitation, setSelectedCitation] = useState<Citacao | null>(null);
   const startedRef = useRef(false);
 
   async function refreshHistory() {
@@ -60,6 +67,7 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
     setSendError(null);
     setToolStatus(null);
     setStreamText("");
+    setStreamCitations(new Map());
     setPendingQuestion(trimmed);
     setDraft("");
 
@@ -75,8 +83,11 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
             setStreamText((prev) => prev + event.texto);
             break;
           case "citation":
-            // The [n] markers stay plain text until F5 adds the citation
-            // panel — nothing to do with this event yet.
+            setStreamCitations((prev) => {
+              const next = new Map(prev);
+              next.set(event.n, event);
+              return next;
+            });
             break;
           case "done":
             break;
@@ -110,8 +121,20 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
     await refreshHistory();
     setPendingQuestion(null);
     setStreamText("");
+    setStreamCitations(new Map());
     setToolStatus(null);
     setSending(false);
+  }
+
+  // Updates the vote locally instead of refetching the whole history —
+  // `POST /api/mensagens/{id}/feedback` itself already persisted it
+  // (frontend/CLAUDE.md, "Citações e feedback": "vale a última nota").
+  function handleFeedbackVoted(mensagemId: string, nota: Feedback["nota"]) {
+    setMessages((prev) =>
+      prev.map((mensagem) =>
+        mensagem.id === mensagemId ? { ...mensagem, feedback: nota } : mensagem,
+      ),
+    );
   }
 
   useEffect(() => {
@@ -168,6 +191,9 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
           sending={sending}
           toolStatus={toolStatus}
           streamText={streamText}
+          streamCitations={streamCitations}
+          onCitationClick={setSelectedCitation}
+          onFeedbackVoted={handleFeedbackVoted}
         />
       </div>
       {sendError && (
@@ -193,6 +219,14 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
         onChange={setDraft}
         onSubmit={() => submit(draft)}
         disabled={sending}
+      />
+      <CitationPanel
+        citacao={selectedCitation}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedCitation(null);
+          }
+        }}
       />
     </div>
   );
