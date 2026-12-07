@@ -77,6 +77,15 @@ resource "google_cloud_run_v2_service" "web" {
         value = var.web_allowed_emails
       }
 
+      # The public origin. Behind Cloud Run the standalone Next server binds to 0.0.0.0, so the
+      # request URL Auth.js sees is http://0.0.0.0:8080. Without AUTH_URL it sent that as the OAuth
+      # redirect_uri, and Google refused the token exchange ("doesn't comply with Google's OAuth 2.0
+      # policy"). A visitor on the run.app URL finishes the login on this origin.
+      env {
+        name  = "AUTH_URL"
+        value = var.web_public_url
+      }
+
       # The site answers on two hosts (the custom domain and the run.app URL), and Auth.js builds
       # the OAuth callback URL from the request's host. Without this it refuses both ("UntrustedHost").
       env {
