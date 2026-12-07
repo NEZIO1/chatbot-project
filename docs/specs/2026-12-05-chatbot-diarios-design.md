@@ -129,7 +129,7 @@ A dimensão da coluna `embedding` depende do modelo de embedding escolhido (seç
 1. Para cada cidade, buscar no Querido Diário os diários publicados desde o último já gravado. Na primeira execução, desde 2026-09-01.
 2. Pular diários cujo `hash` já existe. Isso deixa a ingestão idempotente.
 3. Baixar o `.txt`, remover blocos repetidos (assinatura digital), normalizar espaços.
-4. Quebrar em chunks de até 3.200 caracteres com 400 de sobreposição, respeitando quebras de seção quando houver. O tamanho foi pensado para 800 tokens, supondo 4 caracteres por token, mas o texto dos diários é mais denso e um chunk fica com cerca de 1.000 a 1.200 tokens na mediana (seção 8).
+4. Quebrar em chunks de até 2.000 caracteres com 250 de sobreposição, respeitando quebras de seção quando houver. O limite vem do modelo de embedding, que corta o texto depois de 2.048 tokens: tabelas de números chegam a 1,1 caractere por token, e 2.000 caracteres ficam abaixo do limite mesmo assim (seção 8). Texto comum dá de 700 a 1.000 tokens por chunk.
 5. Gerar embeddings em lote e gravar diário e chunks numa transação.
 6. Extração de licitações:
    - um filtro de palavras-chave seleciona os chunks candidatos (pregão, concorrência, tomada de preços, dispensa, inexigibilidade, aviso de licitação);
@@ -178,7 +178,7 @@ Escolhidos em 2026-12-05. Listamos o Model Garden do projeto e chamamos cada can
 - A API `aiplatform.googleapis.com` foi ligada à mão no dia da escolha. Ela e o papel `roles/aiplatform.user` da service account `backend` estão no Terraform (`infra/apis.tf` e `infra/iam.tf`).
 - O `gemini-embedding-001` aceita um texto por requisição, com até 2.048 tokens. O que passa disso é cortado sem erro (documentação do Vertex). No endpoint `global` ele respondeu 404 para este projeto (medido na A1), então os embeddings ficam no `us-central1`, onde a cota é de 50 mil tokens de entrada por minuto.
 - As chamadas de embedding usam o método `predict` da API, e não o `embedContent`. Em 2026-12-06, o `embedContent` respondeu 403 ("an eligible paid billing account") para esse modelo, e o `predict` respondeu 200.
-- O texto dos diários é mais denso do que a seção 6 supunha. Na A1 passamos dois diários inteiros de novembro pelo embedder: o de Contagem teve 1,98 caracteres por token e o de Betim, 2,92. A mediana por chunk ficou em 1.202 e 1.011 tokens. No de Contagem, 20 dos 81 chunks eram tabelas de números com 2.186 a 2.889 tokens e foram cortados no limite; no de Betim, nenhum. A parte cortada fica fora do vetor, mas continua na busca por palavras (seção 7).
+- O texto dos diários é mais denso do que a seção 6 supunha. Na A1 passamos dois diários inteiros de novembro pelo embedder: o de Contagem teve 1,98 caracteres por token e o de Betim, 2,92. A mediana por chunk ficou em 1.202 e 1.011 tokens. No de Contagem, 20 dos 81 chunks eram tabelas de números com 2.186 a 2.889 tokens e foram cortados no limite; no de Betim, nenhum. Isso foi com chunks de 3.200 caracteres. Com 2.000, os seis chunks mais numéricos de um diário de cada cidade ficaram em no máximo 1.765 tokens, sem corte.
 - Com essa densidade, a cota comporta cerca de 35 chunks por minuto. O embedder controla o próprio ritmo a 45 mil tokens por minuto (`embedding_tokens_por_minuto`), 10% abaixo da cota: cada requisição reserva a sua vez, em vez de disparar e esperar o 429. Na medição, o ritmo real ficou em 44 mil tokens por minuto.
 
 Candidatos que ficaram de fora:
@@ -190,14 +190,14 @@ Candidatos que ficaram de fora:
 | `gemini-3.5-flash` | Funciona, mas custa 6 vezes mais (US$ 1,50 e US$ 9,00 por 1M tokens). É o plano B se os evals mostrarem acerto baixo |
 | `text-multilingual-embedding-002` | Funciona com 768 dimensões e custa menos. É o plano B de embedding |
 
-Custo estimado com o volume do Querido Diário (39,9 MB de texto em 110 diários desde 2026-09-01, cerca de 35 diários por mês nas duas cidades) e com a densidade medida na A1 (0,41 token por byte de texto, 3.130 bytes por chunk):
+Custo estimado com o volume do Querido Diário (39,9 MB de texto em 110 diários desde 2026-09-01, cerca de 35 diários por mês nas duas cidades) e com a densidade medida na A1 (0,41 token por byte de texto). Com chunks de 2.000 caracteres, um diário tem cerca de 1,6 vez mais chunks que com 3.200, e a extração faz 1,6 vez mais chamadas:
 
 | Uso | Estimativa |
 |---|---|
 | Embeddings da ingestão | cerca de US$ 0,80 por mês (5,2 milhões de tokens) |
-| Extração de licitações | cerca de US$ 0,75 por mês, supondo 30% dos trechos candidatos e 800 tokens de instrução por chamada |
+| Extração de licitações | cerca de US$ 1,00 por mês, supondo 30% dos trechos candidatos e 800 tokens de instrução por chamada |
 | Perguntas no chat | cerca de US$ 0,0033 por pergunta (10 mil tokens de entrada e 500 de saída, com até 5 rodadas), ou US$ 3,30 a cada mil perguntas |
-| Carga inicial desde 2026-09-01 | cerca de US$ 4,80, uma vez: 110 diários, US$ 2,50 de embeddings e US$ 2,30 de extração |
+| Carga inicial desde 2026-09-01 | cerca de US$ 5,50, uma vez: 110 diários, US$ 2,50 de embeddings e US$ 3,00 de extração |
 
 Os preços vêm da Cloud Billing Catalog API, consultada em 2026-12-05. O SKU do `gemini-embedding-001` aparece no catálogo como "Large Text Embedding Model", e a ligação entre os dois nomes é inferência nossa.
 

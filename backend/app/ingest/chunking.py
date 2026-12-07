@@ -9,11 +9,15 @@ _WHITESPACE = re.compile(r"\s+")
 
 
 def chunk_text(
-    texto: str, alvo_caracteres: int = 3200, sobreposicao_caracteres: int = 400
+    texto: str, alvo_caracteres: int = 2000, sobreposicao_caracteres: int = 250
 ) -> list[str]:
     """Cut `texto` into chunks of at most `alvo_caracteres`, preferably at paragraph boundaries.
 
-    The defaults are the spec's 800 tokens with 100 of overlap, at about 4 characters per token.
+    The defaults come from the input limit of the embedding model (spec, sections 6 and 8):
+    gemini-embedding-001 silently cuts a text past 2,048 tokens, and table-heavy gazette text
+    measured 1.1 characters per token, so 2,000 characters stay under it even then. Ordinary text
+    (2 to 3 characters per token) gives 700 to 1,000 tokens per chunk. The overlap keeps the same
+    1/8 of the chunk as before.
     Paragraphs are packed whole into a chunk until the next one would not fit. A paragraph that is
     too big for a chunk is split at a line break, a sentence end or a space, in that order of
     preference. Each chunk after the first starts with the last `sobreposicao_caracteres` of the

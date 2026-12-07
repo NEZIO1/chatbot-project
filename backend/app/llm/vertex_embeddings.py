@@ -8,14 +8,14 @@ Limits, from Google's documentation (checked on 2026-12-05):
   back in the order of the texts.
   https://docs.cloud.google.com/vertex-ai/generative-ai/docs/embeddings/get-text-embeddings
 - Each text is limited to 2048 tokens and is silently truncated beyond that (`autoTruncate`
-  defaults to true). A chunk of the ingestion (3200 characters at most, about 1000 tokens in
-  Portuguese) is far below it.
+  defaults to true). A chunk of the ingestion has 2000 characters at most, which stays under it
+  even for tables of numbers (measured at 1.1 characters per token).
 - Quotas of the project, read from the Service Usage API: 50,000 input tokens per minute for the
   regional endpoint `us-central1`. The `global` endpoint answers 404 for this model on this
   project (measured on 2026-12-05 with `scripts/smoke_vertex.py --vazao`).
 - Gazette text is dense: the API reported 1.5 to 3 characters per token on real excerpts (tables,
-  numbers, CNPJs), so a 3200-character chunk costs 1,000 to 2,150 tokens. At 50,000 tokens per
-  minute that is about 35 chunks per minute, far below what 8 parallel requests can send. So the
+  numbers, CNPJs), and up to 2,889 tokens for 3,180 characters of a table. At 50,000 tokens per
+  minute a few dozen chunks per minute fit, far below what 8 parallel requests can send. So the
   requests are paced by `TokenPacer` instead of being fired and retried on 429.
 """
 

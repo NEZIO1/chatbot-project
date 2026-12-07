@@ -122,3 +122,16 @@ def test_real_gazette_after_cleaning(contagem_txt):
     assert all(chunk.strip() == chunk and chunk for chunk in chunks)
     assert all(len(chunk) <= 4800 for chunk in chunks)
     assert "assinado digitalmente" not in "".join(chunks)
+
+
+def test_default_chunks_fit_the_embedding_model_input_limit():
+    # gemini-embedding-001 silently cuts a text past 2,048 tokens, and table-heavy gazette text
+    # measured 1.1 characters per token (spec, section 8). 2,000 characters keep even that under it.
+    texto = "\n\n".join(
+        f"Item {i}: R$ 1.234,{i % 100:02d} CNPJ 12.345.678/0001-{i % 100:02d}" for i in range(400)
+    )
+
+    chunks = chunk_text(texto)
+
+    assert len(chunks) > 1
+    assert max(len(c) for c in chunks) <= 2000
