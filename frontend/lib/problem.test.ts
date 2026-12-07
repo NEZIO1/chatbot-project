@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backendUnavailable, forwardProblem, invalidBody, notFound } from "./problem";
+import { backendUnavailable, forwardProblem, invalidBody, notFound, unauthorized } from "./problem";
 
 async function readProblem(response: Response) {
   expect(response.headers.get("Content-Type")).toBe("application/problem+json");
@@ -16,6 +16,20 @@ describe("notFound", () => {
       title: "Not Found",
       status: 404,
       detail: "Conversa não encontrada.",
+    });
+  });
+});
+
+describe("unauthorized", () => {
+  it("returns 401 with a Portuguese detail, in problem+json", async () => {
+    const response = unauthorized();
+    expect(response.status).toBe(401);
+    const body = await readProblem(response);
+    expect(body).toEqual({
+      type: "about:blank",
+      title: "Unauthorized",
+      status: 401,
+      detail: "Acesso restrito. Entre com a conta Google liberada para usar o chatbot.",
     });
   });
 });

@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Header } from "@/components/chat/header";
+import { UserMenu } from "@/components/chat/user-menu";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -22,7 +24,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="flex min-h-screen flex-col bg-background font-sans text-foreground antialiased">
-        <Header />
+        {/* UserMenu reads the session cookie, which cacheComponents only
+            allows behind a Suspense boundary. */}
+        <Header
+          userMenu={
+            <Suspense fallback={null}>
+              <UserMenu />
+            </Suspense>
+          }
+        />
         <main className="flex flex-1 flex-col">{children}</main>
       </body>
     </html>

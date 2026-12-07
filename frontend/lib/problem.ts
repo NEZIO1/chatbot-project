@@ -20,6 +20,19 @@ function problem(status: number, title: string, detail: string): Response {
   });
 }
 
+/**
+ * 401 for a request without a session, or with an email that is no longer on
+ * the allowlist. Used by `proxy.ts` and by every BFF route (`requireSession`),
+ * always before the backend is called.
+ */
+export function unauthorized(): Response {
+  return problem(
+    401,
+    "Unauthorized",
+    "Acesso restrito. Entre com a conta Google liberada para usar o chatbot.",
+  );
+}
+
 /** 404 for a path `[id]` that isn't UUID-shaped — the backend is never called. */
 export function notFound(detail: string): Response {
   return problem(404, "Not Found", detail);

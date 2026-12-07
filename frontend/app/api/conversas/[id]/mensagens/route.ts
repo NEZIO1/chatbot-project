@@ -3,6 +3,7 @@ import { fetchBackendRaw } from "@/lib/backend";
 import { backendUnavailable, forwardProblem, invalidBody, notFound } from "@/lib/problem";
 import { isUuid } from "@/lib/uuid";
 import type { components } from "@/lib/api-types";
+import { requireSession } from "@/lib/require-session";
 
 /**
  * Turns a non-2xx backend response into the BFF's own `Problema` response
@@ -25,6 +26,11 @@ async function relayProblem(backendResponse: Response): Promise<Response> {
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireSession();
+  if (denied) {
+    return denied;
+  }
+
   const { id } = await params;
   if (!isUuid(id)) {
     return notFound("Conversa não encontrada.");
