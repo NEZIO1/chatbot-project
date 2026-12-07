@@ -79,7 +79,7 @@ O escopo é pequeno de propósito, mas a engenharia vai do dado bruto ao deploy,
 ## Arquitetura
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph ingestao["Ingestão (todo dia, 07:00)"]
         SCH["Cloud Scheduler"] -.-> JOB
         QD["API do Querido Diário"] --> JOB["Cloud Run Job: ingest<br/>limpa, quebra em trechos,<br/>gera embeddings"]
@@ -148,7 +148,7 @@ As três ferramentas do agente:
 ## Como os diários entram no sistema
 
 ```mermaid
-flowchart LR
+flowchart TB
     A["Busca diários novos<br/>no Querido Diário"] --> B{"hash já<br/>existe?"}
     B -->|sim| X["pula<br/>(idempotente)"]
     B -->|não| C["Baixa o .txt e limpa<br/>blocos repetidos"]
