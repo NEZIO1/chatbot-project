@@ -12,6 +12,7 @@ locals {
       timeout     = "600s"
       max_retries = 0
       memory      = "512Mi"
+      gemini_key  = false
     }
 
     # Triggered daily by Cloud Scheduler (scheduler.tf). One retry is safe because
@@ -23,6 +24,7 @@ locals {
       timeout     = "3600s"
       max_retries = 1
       memory      = "1Gi"
+      gemini_key  = true
     }
   }
 }
@@ -75,9 +77,26 @@ resource "google_cloud_run_v2_job" "jobs" {
           }
         }
 
-        # Same as the api service (run_api.tf). `ingest` needs it to embed and to extract
-        # licitacoes; without it the job refuses to run, on purpose (it would store fake
-        # embeddings). `migrate` does not use it, but the two jobs share one template.
+        # Same as the api service (run_api.tf): the API key of the Gemini Developer API, for the
+        # jobs that call the models. Only `ingest` does (to embed and to extract licitacoes);
+        # without a key or a project the job refuses to run, on purpose (it would store fake
+        # embeddings). `migrate` never calls a model, so it does not get the secret.
+        dynamic "env" {
+          for_each = each.value.gemini_key ? [1] : []
+
+          content {
+            name = "GEMINI_API_KEY"
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.gemini_api_key.secret_id
+                version = "latest"
+              }
+            }
+          }
+        }
+
+        # The Vertex AI fallback, as in the api service. `migrate` does not use it, but the
+        # two jobs share one template.
         env {
           name  = "GCP_PROJECT_ID"
           value = var.project_id
@@ -93,9 +112,12 @@ resource "google_cloud_run_v2_job" "jobs" {
     }
   }
 
+  # The grant of gemini-api-key is awaited by both jobs although only `ingest` reads it: the
+  # for_each shares one depends_on, and the grant is cheap.
   depends_on = [
     google_project_service.apis,
     google_secret_manager_secret_iam_member.backend_database_url,
+    google_secret_manager_secret_iam_member.backend_gemini_api_key,
     google_secret_manager_secret_version.database_url,
   ]
 }

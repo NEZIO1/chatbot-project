@@ -55,3 +55,25 @@ resource "google_secret_manager_secret" "api_key_web" {
 
   depends_on = [google_project_service.apis]
 }
+
+# The key of the Gemini Developer API (Google AI Studio, prepaid), read by the backend as
+# GEMINI_API_KEY. The project is on a free-trial billing account, which cannot pay for Vertex AI
+# generative calls, so the api and the ingest job use this API instead (spec, section 8).
+# Like api-key-web, it has no secret_version here: the value never passes through Terraform. It
+# is added by hand, `gcloud secrets versions add gemini-api-key --data-file=-`. The secret
+# already exists (it was created before this resource), so the import block adopts it on the
+# first apply instead of failing with "already exists". The block can be removed afterwards.
+import {
+  to = google_secret_manager_secret.gemini_api_key
+  id = "projects/${var.project_id}/secrets/gemini-api-key"
+}
+
+resource "google_secret_manager_secret" "gemini_api_key" {
+  secret_id = "gemini-api-key"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
