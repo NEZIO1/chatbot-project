@@ -52,3 +52,8 @@ output "ingest_job_name" {
   description = "Name of the Cloud Run job that runs the daily ingestion (triggered by Cloud Scheduler)."
   value       = google_cloud_run_v2_job.jobs["ingest"].name
 }
+
+output "web_service_url" {
+  description = "run.app URL of the web service (the site), usable before the custom domain exists."
+  value       = google_cloud_run_v2_service.web.uri
+}
