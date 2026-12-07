@@ -40,8 +40,21 @@ Se durante uma tarefa aparecer algo que a spec não cobre, pare e pergunte. Não
 - Nunca faça commit ou push direto na `master`. Todo trabalho nasce numa branch: `feat/<assunto>`, `fix/<assunto>`, `docs/<assunto>` ou `chore/<assunto>`.
 - Mensagens de commit em inglês, no padrão Conventional Commits (`feat(backend): add hybrid search tool`).
 - PRs pequenos, de preferência abaixo de 400 linhas alteradas. Se passou disso, quebre.
-- Todo PR precisa da aprovação do outro dono, que pode pedir ao próprio agente para revisar, aprovar e fazer merge. O agente nunca usa `--force` em branch compartilhada.
+- Quem precisa aprovar é decidido pelo `.github/CODEOWNERS` (seção "Merge sem revisão no frontend" abaixo). PR que precisa de aprovação espera o outro dono, que pode pedir ao próprio agente para revisar, aprovar e fazer merge. O agente nunca usa `--force` em branch compartilhada.
 - Preencha o template de PR (`.github/pull_request_template.md`), incluindo como você testou.
+
+### Merge sem revisão no frontend
+
+Um PR que só mexe em `frontend/` entra sem aprovação de ninguém: basta o check `frontend-gate` ficar verde. Qualquer outro arquivo no mesmo PR (contrato, backend, infra, workflows, `CODEOWNERS`, docs, este arquivo) volta a exigir a aprovação do outro dono. Dentro de `frontend/`, quatro arquivos também exigem: `CLAUDE.md`, `knip.json`, `vitest.config.ts` e `eslint.config.mjs`, porque definem o gate e as regras do agente. A regra está em `.github/CODEOWNERS` e na proteção da `master`.
+
+O `frontend-gate` roda lint, typecheck, knip (arquivo, export e dependência sem uso), testes com piso de cobertura em `lib/`, build e a conferência de `lib/api-types.ts` contra o contrato. Detalhes em `frontend/CLAUDE.md`, seção "CI".
+
+Sem revisão humana, o agente é a última barreira. Por isso:
+
+- Rode o gate inteiro na máquina antes de abrir o PR (comando em `frontend/CLAUDE.md`, seção "CI") e cole a saída no "Como testei".
+- Não afrouxe o gate para o PR passar: nada de baixar o piso de cobertura em `vitest.config.ts`, acrescentar exceção no `frontend/knip.json`, desligar regra do ESLint ou usar `@ts-ignore`, `eslint-disable` ou `skip` em teste. Se o gate pegou algo, conserte o código. Se a regra estiver errada mesmo, mude-a num PR separado, que vai precisar da aprovação do outro dono.
+- O login mora no frontend e não tem revisão (lista de arquivos em `frontend/CLAUDE.md`, seção "Acesso ao site"). Um erro ali deixa o site aberto para qualquer pessoa, e cada pergunta gasta a Gemini API, que é paga. Mudança nesses arquivos só com teste cobrindo o comportamento novo, e depois do merge confira no hml que uma aba anônima ainda cai em `/entrar`.
+- O merge na `master` publica no hml na hora. Use `gh pr merge --auto --merge`: o GitHub faz o merge sozinho quando o gate fica verde.
 
 ### O humano responde pelo código
 
