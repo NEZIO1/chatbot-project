@@ -2,6 +2,16 @@
 # mocked, nothing is created. Run: terraform -chdir=infra test
 mock_provider "google" {}
 
+# Secrets adopted by an import block (secrets.tf). A mock provider cannot import, so the test
+# overrides them; their values do not matter to the assertions below.
+override_resource {
+  target = google_secret_manager_secret.gemini_api_key
+}
+
+override_resource {
+  target = google_secret_manager_secret.google_oauth_client_secret
+}
+
 variables {
   project_id                     = "test-project"
   region                         = "us-central1"
