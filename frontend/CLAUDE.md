@@ -2,7 +2,7 @@
 
 Interface do chatbot em Next.js, com rotas BFF que falam com a API do backend. Dono: @NEZIO1.
 
-Antes de cada tarefa, leia a tarefa no plano (`docs/plans/2026-12-05-plano-mvp.md`, F1 a F5 e I4) e o contrato `contracts/openapi.yaml`. As regras do projeto inteiro (git, PR, segredos, modo didático) estão no `CLAUDE.md` da raiz e valem aqui.
+Antes de cada tarefa, leia a tarefa no plano (`docs/plans/2026-12-05-plano-mvp.md`, F1 a F6 e I4) e o contrato `contracts/openapi.yaml`. As regras do projeto inteiro (git, PR, segredos, modo didático) estão no `CLAUDE.md` da raiz e valem aqui.
 
 ## Stack
 
@@ -64,8 +64,12 @@ Regras de toda rota BFF:
 frontend/
   .nvmrc                             # Node major version (26)
   .env.example                       # variable names, no values
+  auth.ts                            # Auth.js: Google provider, JWT session, signIn callback
+  proxy.ts                           # first access barrier (login redirect / 401)
   app/
     page.tsx                         # chat screen
+    entrar/page.tsx                  # login screen
+    api/auth/[...nextauth]/route.ts  # Auth.js endpoints
     api/cidades/route.ts             # BFF: covered cities and last gazette date
     api/conversas/route.ts           # BFF: create conversation
     api/conversas/[id]/route.ts      # BFF: load history
@@ -74,6 +78,9 @@ frontend/
     api/mensagens/[id]/feedback/route.ts
   lib/
     backend.ts        # server-only client for the backend API
+    allowlist.ts      # ALLOWED_EMAILS parsing and checks (pure)
+    access.ts         # proxy decision rule (pure)
+    require-session.ts  # per-route session check for the BFF
     sse.ts            # parse SSE events from the stream
     api-types.ts      # generated from contracts/openapi.yaml
   components/
@@ -86,10 +93,28 @@ frontend/
 |---|---|
 | `BACKEND_URL` | `http://127.0.0.1:4010` com o mock do Prism, ou `http://127.0.0.1:8000` com a API local |
 | `BACKEND_API_KEY` | com o Prism, qualquer texto não vazio; com a API local, a chave do `criar-chave --nome web` |
+| `AUTH_SECRET` | `npx auth secret` ou qualquer texto aleatório longo. Criptografa o cookie de sessão |
+| `AUTH_GOOGLE_ID` | `client_id` do OAuth do Google. Só o login real precisa dele (ver "Acesso ao site") |
+| `AUTH_GOOGLE_SECRET` | `client_secret` do mesmo OAuth |
+| `AUTH_TRUST_HOST` | `true`. Em `next dev` já é o padrão; atrás do Cloud Run, sem isso a sessão nunca é lida |
+| `ALLOWED_EMAILS` | e-mails liberados, separados por vírgula, sem diferenciar maiúsculas. Vazia ou ausente: ninguém entra |
 
 Os valores locais ficam em `frontend/.env.local`, que o git ignora. O `.gitignore` gerado pelo `create-next-app` ignora `.env*`, e isso esconderia também o `.env.example`: acrescente a linha `!.env.example` logo abaixo.
 
-No Cloud Run, as duas variáveis vêm do Terraform (tarefa I4): `BACKEND_URL` aponta para o serviço `api` e `BACKEND_API_KEY` sai do Secret Manager.
+No Cloud Run, as duas primeiras vêm do Terraform (tarefa I4): `BACKEND_URL` aponta para o serviço `api` e `BACKEND_API_KEY` sai do Secret Manager. As de login entram no serviço `web` pelo mesmo caminho, e `AUTH_SECRET` e `AUTH_GOOGLE_SECRET` são segredos: não vão em variável comum. Nenhuma delas é lida no build, e `npm run build` passa sem variável alguma.
+
+## Acesso ao site
+
+O site só abre para uma lista de e-mails (spec, seção 4, "Acesso ao site"). Cada pergunta gasta a Gemini API, que é paga.
+
+- `auth.ts` configura o Auth.js v5 (`next-auth@beta`) com o Google e sessão em cookie JWT de 7 dias. O callback `signIn` só aceita e-mail verificado pelo Google e presente em `ALLOWED_EMAILS`. Quem é recusado volta para `/entrar?error=AccessDenied`.
+- `proxy.ts` (no Next 16, o antigo `middleware.ts`) é a primeira barreira. Só `/entrar`, `/api/auth/*` e os arquivos estáticos passam sem sessão. Página sem sessão vai para `/entrar?callbackUrl=<caminho>`. Rota `/api/*` sem sessão recebe 401 em `application/problem+json`. A regra fica em `lib/access.ts`, uma função pura com teste.
+- Cada rota BFF chama `requireSession()` (`lib/require-session.ts`) antes de qualquer outra coisa e devolve o 401 sem chamar o backend. O proxy não pode ser a única barreira. Rota BFF nova precisa da mesma chamada.
+- A lista é conferida de novo a cada requisição, no proxy e nas rotas, e não só no login. Tirar um e-mail de `ALLOWED_EMAILS` corta o acesso no próximo deploy, mesmo com o cookie ainda válido.
+- `ALLOWED_EMAILS` é lida na hora do uso, nunca no carregamento do módulo. Por isso o build não precisa dela, e a mesma imagem serve para qualquer ambiente.
+- Com `cacheComponents`, quem lê a sessão numa página ou layout fica dentro de `<Suspense>`. O e-mail e o botão "Sair" são o `UserMenu` (`components/chat/user-menu.tsx`), que o layout passa ao cabeçalho.
+
+Para rodar local sem login real, use um `AUTH_SECRET` qualquer, `ALLOWED_EMAILS` com um e-mail de teste e confira o bloqueio: sem sessão, `/` redireciona para `/entrar` e `POST /api/conversas` devolve 401. O login real com o Google precisa do cliente OAuth, que fica com o @euvhmac: peça `AUTH_GOOGLE_ID` e `AUTH_GOOGLE_SECRET` a ele e coloque em `frontend/.env.local`, que o git ignora. O cliente OAuth também precisa da URL `http://localhost:3000/api/auth/callback/google` como URI de redirecionamento autorizado.
 
 ## O que a API faz e a tela precisa tratar
 

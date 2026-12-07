@@ -2,8 +2,14 @@ import "server-only";
 import { getBackendClient } from "@/lib/backend";
 import { backendUnavailable, forwardProblem, notFound } from "@/lib/problem";
 import { isUuid } from "@/lib/uuid";
+import { requireSession } from "@/lib/require-session";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireSession();
+  if (denied) {
+    return denied;
+  }
+
   const { id } = await params;
   if (!isUuid(id)) {
     return notFound("Trecho não encontrado.");

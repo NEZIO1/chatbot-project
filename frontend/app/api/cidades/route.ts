@@ -2,6 +2,7 @@ import "server-only";
 import { connection } from "next/server";
 import { getBackendClient } from "@/lib/backend";
 import { backendUnavailable, forwardProblem } from "@/lib/problem";
+import { requireSession } from "@/lib/require-session";
 
 export async function GET() {
   // This is the one GET route with no dynamic path segment, so with
@@ -9,6 +10,11 @@ export async function GET() {
   // `connection()` marks it as request-time on purpose, instead of relying
   // on the build accidentally failing because BACKEND_URL isn't set yet.
   await connection();
+
+  const denied = await requireSession();
+  if (denied) {
+    return denied;
+  }
 
   let result;
   try {
