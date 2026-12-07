@@ -45,6 +45,45 @@ resource "google_cloud_run_v2_service" "web" {
         }
       }
 
+      # Site login (spec, section 4, "Acesso ao site"): Auth.js with Google, and the allowlist the
+      # site checks at sign-in and on every request.
+      env {
+        name = "AUTH_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.auth_secret.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "AUTH_GOOGLE_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.google_oauth_client_secret.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name  = "AUTH_GOOGLE_ID"
+        value = var.google_oauth_client_id
+      }
+
+      env {
+        name  = "ALLOWED_EMAILS"
+        value = var.web_allowed_emails
+      }
+
+      # The site answers on two hosts (the custom domain and the run.app URL), and Auth.js builds
+      # the OAuth callback URL from the request's host. Without this it refuses both ("UntrustedHost").
+      env {
+        name  = "AUTH_TRUST_HOST"
+        value = "true"
+      }
+
       resources {
         limits = {
           cpu    = "1"
@@ -59,10 +98,14 @@ resource "google_cloud_run_v2_service" "web" {
   }
 
   # A revision is rejected if the service account cannot read the secret, so the grant
-  # comes first. The secret's version is added by hand (infra/DB.md), outside Terraform.
+  # comes first. The versions of api-key-web and google-oauth-client-secret are added by hand,
+  # outside Terraform; the one of auth-secret is generated here.
   depends_on = [
     google_project_service.apis,
     google_secret_manager_secret_iam_member.web_api_key_web,
+    google_secret_manager_secret_iam_member.web_auth_secret,
+    google_secret_manager_secret_iam_member.web_google_oauth_client_secret,
+    google_secret_manager_secret_version.auth_secret,
   ]
 }
 

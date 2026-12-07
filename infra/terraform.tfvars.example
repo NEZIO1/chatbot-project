@@ -15,3 +15,8 @@ github_planner_service_account = "github-planner@<your-gcp-project-id>.iam.gserv
 # public hello image) are enough for a first apply.
 # api_image = "us-central1-docker.pkg.dev/<your-gcp-project-id>/chatbot/api:<tag>"
 # web_image = "us-central1-docker.pkg.dev/<your-gcp-project-id>/chatbot/web:<tag>"
+#
+# Site login. In the pipeline they come from the repository variables WEB_ALLOWED_EMAILS and
+# GOOGLE_OAUTH_CLIENT_ID. Empty lets nobody in.
+# web_allowed_emails     = "voce@gmail.com,colega@gmail.com"
+# google_oauth_client_id = "<id>.apps.googleusercontent.com"

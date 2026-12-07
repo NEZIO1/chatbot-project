@@ -57,3 +57,18 @@ variable "web_image" {
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
+
+# Site login (spec, section 4, "Acesso ao site"). Both come from repository variables, passed by
+# the pipeline as TF_VAR_, so the emails never land in the repository. Empty is valid: the apply
+# works and the site lets nobody in (fail closed).
+variable "web_allowed_emails" {
+  description = "Comma-separated emails allowed to sign in to the site (ALLOWED_EMAILS). Empty means nobody."
+  type        = string
+  default     = ""
+}
+
+variable "google_oauth_client_id" {
+  description = "Client ID of the Google OAuth client used by the site login (AUTH_GOOGLE_ID). Not a secret: it is sent to the browser in the OAuth redirect."
+  type        = string
+  default     = ""
+}

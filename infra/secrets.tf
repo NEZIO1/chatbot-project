@@ -77,3 +77,45 @@ resource "google_secret_manager_secret" "gemini_api_key" {
 
   depends_on = [google_project_service.apis]
 }
+
+# Signs and encrypts the site's session cookie (Auth.js reads it as AUTH_SECRET). Generated here,
+# like the database password: nobody needs to know it, and a new value only logs everyone out.
+# 48 alphanumeric characters is about 285 bits.
+resource "random_password" "auth_secret" {
+  length  = 48
+  special = false
+}
+
+resource "google_secret_manager_secret" "auth_secret" {
+  secret_id = "auth-secret"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "auth_secret" {
+  secret      = google_secret_manager_secret.auth_secret.id
+  secret_data = random_password.auth_secret.result
+}
+
+# The secret of the Google OAuth client of the site login (AUTH_GOOGLE_SECRET). The client is
+# created by hand in the console (Google Auth Platform has no Terraform resource), so its secret
+# never passes through Terraform either: same pattern as gemini-api-key. The secret is created
+# with its value before this resource exists, and the import block adopts it.
+import {
+  to = google_secret_manager_secret.google_oauth_client_secret
+  id = "projects/${var.project_id}/secrets/google-oauth-client-secret"
+}
+
+resource "google_secret_manager_secret" "google_oauth_client_secret" {
+  secret_id = "google-oauth-client-secret"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
