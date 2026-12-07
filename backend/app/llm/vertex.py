@@ -64,7 +64,7 @@ class VertexLLMClient:
         *,
         model: str,
         thinking_level: str | None = "MINIMAL",
-        max_attempts: int = 3,
+        max_attempts: int = 5,
         backoff_s: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
         async_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,

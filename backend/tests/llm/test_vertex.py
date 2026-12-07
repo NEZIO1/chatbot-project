@@ -2,7 +2,7 @@ import asyncio
 
 import httpx
 import pytest
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel
 
 from app.llm.base import (
@@ -200,7 +200,7 @@ def test_after_three_attempts_the_provider_error_is_raised_and_nothing_leaks():
     sleeper = Sleeper()
 
     with pytest.raises(LLMProviderError) as excinfo:
-        make_client(fake, sleeper).complete_json("s", "u", Pet)
+        make_client(fake, sleeper, max_attempts=3).complete_json("s", "u", Pet)
 
     assert len(fake.generate_calls) == 3
     assert len(sleeper.delays) == 2  # no wait after the last attempt
@@ -587,7 +587,7 @@ def test_a_stream_that_keeps_failing_gives_up_after_three_attempts():
     sleeper = Sleeper()
 
     with pytest.raises(LLMProviderError, match="500"):
-        run_stream(make_client(fake, sleeper))
+        run_stream(make_client(fake, sleeper, max_attempts=3))
 
     assert len(fake.stream_calls) == 3
     assert sleeper.delays == [1.0, 2.0]
@@ -611,3 +611,48 @@ def test_a_bad_finish_reason_is_not_retried():
         run_stream(make_client(fake))
 
     assert len(fake.stream_calls) == 1
+
+
+BILLING_GATE = (
+    "Access requires an eligible paid billing account in a supported region, subject to our terms"
+)
+
+
+def billing_403() -> Exception:
+    return errors.ClientError(
+        403, {"error": {"code": 403, "status": "PERMISSION_DENIED", "message": BILLING_GATE}}
+    )
+
+
+def test_the_intermittent_billing_403_is_retried_like_a_transient_error():
+    # Seen on 2026-12-06: the same model answers 200 and this 403 within the same minute.
+    fake = FakeGenaiClient(
+        generate=[billing_403(), billing_403(), response(text_part('{"nome": "A"}'))]
+    )
+    sleeper = Sleeper()
+
+    pet = make_client(fake, sleeper).complete_json("s", "u", Pet)
+
+    assert pet == Pet(nome="A")
+    assert sleeper.delays == [1.0, 2.0]
+
+
+def test_the_billing_403_is_retried_before_the_first_streamed_event_too():
+    fake = FakeGenaiClient(stream=[billing_403(), [response(text_part("Na merenda"))]])
+    sleeper = Sleeper()
+
+    received = run_stream(make_client(fake, sleeper))
+
+    assert received == [TextDelta("Na merenda")]
+    assert sleeper.delays == [1.0]
+
+
+def test_by_default_the_llm_tries_five_times_with_waits_of_up_to_8_seconds():
+    fake = FakeGenaiClient(generate=[billing_403()] * 5)
+    sleeper = Sleeper()
+
+    with pytest.raises(LLMProviderError, match="403"):
+        make_client(fake, sleeper).complete_json("s", "u", Pet)
+
+    assert len(fake.generate_calls) == 5
+    assert sleeper.delays == [1.0, 2.0, 4.0, 8.0]
