@@ -1,11 +1,10 @@
 name: frontend
 
+# Runs on every pull request, so the "frontend-gate" check always reports and can be
+# required by the master branch protection. A workflow-level `paths` filter would leave
+# the required check pending forever on PRs that do not touch the frontend.
 on:
   pull_request:
-    paths:
-      - "frontend/**"
-      - "contracts/**"
-      - ".github/workflows/frontend.yml"
 
 permissions:
   contents: read
@@ -15,7 +14,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - name: Did the PR touch the frontend or the contract?
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          files=$(gh pr diff "$PR" --repo "$REPO" --name-only)
+          if grep -qE '^(frontend/|contracts/|\.github/workflows/frontend\.yml$)' <<<"$files"; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -41,8 +65,13 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Test
-        run: npm test
+      # Unused files, exports and dependencies (config in frontend/knip.json).
+      - name: Dead code
+        run: npm run knip
+
+      # Tests plus the coverage floor of lib/ (thresholds in vitest.config.ts).
+      - name: Test and coverage
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build
@@ -51,3 +80,22 @@ jobs:
         run: |
           npm run gen:api
           git diff --exit-code lib/api-types.ts
+
+  # The single check the branch protection requires. It passes when the frontend checks
+  # passed, or were skipped because the PR did not touch the frontend; it fails if the
+  # change detection itself failed, so a broken `changes` job cannot let a PR through.
+  gate:
+    name: frontend-gate
+    needs: [changes, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Evaluate
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: |
+          echo "changes=$CHANGES checks=$CHECKS"
+          [ "$CHANGES" = "success" ] || exit 1
+          [ "$CHECKS" = "success" ] || [ "$CHECKS" = "skipped" ] || exit 1

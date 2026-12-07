@@ -114,6 +114,25 @@ O site só abre para uma lista de e-mails (spec, seção 4, "Acesso ao site"). C
 - `ALLOWED_EMAILS` é lida na hora do uso, nunca no carregamento do módulo. Por isso o build não precisa dela, e a mesma imagem serve para qualquer ambiente.
 - Com `cacheComponents`, quem lê a sessão numa página ou layout fica dentro de `<Suspense>`. O e-mail e o botão "Sair" são o `UserMenu` (`components/chat/user-menu.tsx`), que o layout passa ao cabeçalho.
 
+### Arquivos que protegem o site
+
+PR só de frontend entra sem revisão (`CLAUDE.md` da raiz, seção "Merge sem revisão no frontend"). Nestes arquivos, um erro abre o site para qualquer pessoa ou vaza a chave do backend, então trate qualquer mudança neles como mudança de segurança:
+
+| Arquivo | O que pode quebrar |
+|---|---|
+| `auth.ts` | callback `signIn`, que recusa e-mail fora da lista ou não verificado |
+| `proxy.ts` e `lib/access.ts` | a primeira barreira: página vai para `/entrar`, `/api/*` devolve 401 |
+| `lib/allowlist.ts` | a leitura de `ALLOWED_EMAILS`; lista vazia tem que barrar todo mundo |
+| `lib/require-session.ts` e as rotas em `app/api/` | a segunda barreira, e o único lugar que usa `BACKEND_API_KEY` |
+| `lib/backend.ts` | o `import "server-only"`, que impede a chave de chegar ao navegador |
+
+Regras para mexer neles:
+
+- Não mude nenhuma regra desta seção nem da seção "A regra de segurança mais importante: BFF" sem o @euvhmac concordar no PR.
+- Rota BFF nova chama `requireSession()` antes de tudo, como as outras.
+- Comportamento novo vem com teste (`lib/access.test.ts`, `lib/allowlist.test.ts` e `lib/require-session.test.ts` são o modelo). Os testes que já existem não podem ser apagados nem afrouxados.
+- Depois do deploy, abra o hml numa aba anônima: `/` tem que redirecionar para `/entrar`, e `curl -X POST https://chatbot.hml.vhmac.com/api/conversas` tem que devolver 401.
+
 Para rodar local sem login real, use um `AUTH_SECRET` qualquer, `ALLOWED_EMAILS` com um e-mail de teste e confira o bloqueio: sem sessão, `/` redireciona para `/entrar` e `POST /api/conversas` devolve 401. O login real com o Google precisa do cliente OAuth, que fica com o @euvhmac: peça `AUTH_GOOGLE_ID` e `AUTH_GOOGLE_SECRET` a ele e coloque em `frontend/.env.local`, que o git ignora. O cliente OAuth também precisa da URL `http://localhost:3000/api/auth/callback/google` como URI de redirecionamento autorizado.
 
 ## O que a API faz e a tela precisa tratar
@@ -218,6 +237,30 @@ O `ingest` com `--dev` baixa alguns diários de verdade do Querido Diário e gra
 
 ## CI
 
-A F1 cria `.github/workflows/frontend.yml`, no molde do `backend.yml`. Ele roda em PR que mexe em `frontend/` ou em `contracts/`, com `permissions: contents: read` e Node lido do `.nvmrc`. Os passos são `npm ci`, `npm run lint`, `npx tsc --noEmit`, `npm test`, `npm run build` e `npm run gen:api` seguido de `git diff --exit-code lib/api-types.ts`. O último passo falha se o contrato mudou e os tipos não foram gerados de novo. O CodeQL (`codeql.yml`) já analisa JavaScript e TypeScript.
+O `.github/workflows/frontend.yml` roda em todo PR. Um primeiro job vê se o PR mexeu em `frontend/`, em `contracts/` ou no próprio workflow; se não mexeu, os checks são pulados. O resultado sai num check só, `frontend-gate`, que é o que a proteção da `master` exige. Ele fica verde quando os checks passaram ou foram pulados, e vermelho se qualquer passo falhou.
+
+Os passos, na ordem:
+
+| Passo | Comando | Pega |
+|---|---|---|
+| Lint | `npm run lint` | regras do ESLint e do `eslint-config-next` |
+| Tipos | `npm run typecheck` | erro de TypeScript |
+| Código morto | `npm run knip` | arquivo, export e dependência que ninguém usa (configuração em `knip.json`) |
+| Testes e cobertura | `npm run test:coverage` | teste falhando e cobertura de `lib/` abaixo do piso do `vitest.config.ts` |
+| Build | `npm run build` | o que só quebra no build de produção |
+| Contrato | `npm run gen:api` e `git diff --exit-code lib/api-types.ts` | contrato mudou e os tipos não foram gerados de novo |
+
+Para rodar tudo na máquina antes de abrir o PR:
+
+```bash
+npm run lint && npm run typecheck && npm run knip && npm run test:coverage && npm run build
+```
+
+Sobre os dois passos novos:
+
+- O knip ignora `lib/api-types.ts` (gerado) e `components/ui/` (código copiado do shadcn), e aceita export usado só dentro do próprio arquivo. Se ele apontar algo, apague o código morto. Não acrescente exceção no `knip.json` para passar o PR.
+- O piso de cobertura vale para `lib/`, onde fica a lógica que não é visual. Arquivo novo em `lib/` sem teste derruba a média. O piso só sobe: quando a cobertura melhorar, suba os números no `vitest.config.ts` no mesmo PR.
+
+O CodeQL (`codeql.yml`) também analisa JavaScript e TypeScript em todo PR.
 
 O limite de 400 linhas por PR não conta arquivos gerados: `package-lock.json`, `lib/api-types.ts` e os componentes que o shadcn copia para `components/ui/`.

@@ -1,0 +1,17 @@
+# Who must approve a pull request (master branch protection: "Require review from Code
+# Owners", 0 required approvals). The last matching pattern wins.
+#
+# Everything needs the other owner's approval by default.
+*           @euvhmac @NEZIO1
+
+# The frontend has no owner: a PR that only touches it merges once the "frontend-gate"
+# check is green, without a human review. A PR that also touches anything else (contract,
+# backend, infra, workflows, this file) still needs the other owner.
+/frontend/
+
+# Except the files that define the gate and the agent's rules: loosening them is a
+# separate PR that the other owner approves (CLAUDE.md, "Merge sem revisão no frontend").
+/frontend/CLAUDE.md          @euvhmac @NEZIO1
+/frontend/knip.json          @euvhmac @NEZIO1
+/frontend/vitest.config.ts   @euvhmac @NEZIO1
+/frontend/eslint.config.mjs  @euvhmac @NEZIO1
