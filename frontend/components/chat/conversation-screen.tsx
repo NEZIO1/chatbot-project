@@ -4,11 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
-import { ApiError, fetchConversation, sendMessage } from "@/lib/client-api";
-import type { Mensagem } from "@/lib/types";
+import { toolCallStatusText } from "@/components/chat/status-line";
+import { ApiError, fetchConversation, streamMessage } from "@/lib/client-api";
+import type { Citacao, Feedback, Mensagem } from "@/lib/types";
 
 type ConversationScreenProps = {
   conversaId: string;
@@ -29,6 +32,18 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  // Text of the most recent `tool_call` event; cleared as soon as the first
+  // `token` arrives (frontend/CLAUDE.md, "Streaming": the status line "some
+  // quando o primeiro token chega").
+  const [toolStatus, setToolStatus] = useState<string | null>(null);
+  // Tokens accumulated so far for the in-flight reply.
+  const [streamText, setStreamText] = useState("");
+  // `citation` events received so far for the in-flight reply, keyed by `n`
+  // — lets a `[n]` marker become clickable as soon as its citation arrives,
+  // even before `done` (frontend/CLAUDE.md, "Citações e feedback").
+  const [streamCitations, setStreamCitations] = useState<Map<number, Citacao>>(new Map());
+  // The citation whose panel is open; `null` means the panel is closed.
+  const [selectedCitation, setSelectedCitation] = useState<Citacao | null>(null);
   const startedRef = useRef(false);
 
   async function refreshHistory() {
@@ -50,22 +65,76 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
     }
     setSending(true);
     setSendError(null);
+    setToolStatus(null);
+    setStreamText("");
+    setStreamCitations(new Map());
     setPendingQuestion(trimmed);
     setDraft("");
+
+    let failed = false;
     try {
-      await sendMessage(conversaId, trimmed);
+      await streamMessage(conversaId, trimmed, (event) => {
+        switch (event.type) {
+          case "tool_call":
+            setToolStatus(toolCallStatusText(event.ferramenta));
+            break;
+          case "token":
+            setToolStatus(null);
+            setStreamText((prev) => prev + event.texto);
+            break;
+          case "citation":
+            setStreamCitations((prev) => {
+              const next = new Map(prev);
+              next.set(event.n, event);
+              return next;
+            });
+            break;
+          case "done":
+            break;
+          case "error":
+            failed = true;
+            setSendError(
+              event.detail ?? "Algo deu errado ao gerar a resposta. Tente novamente em alguns instantes.",
+            );
+            break;
+        }
+      });
     } catch (err) {
+      failed = true;
       setSendError(
         err instanceof ApiError ? err.message : "Não foi possível enviar sua pergunta. Tente de novo.",
       );
     }
-    // Refetches either way: the question is recorded before the agent runs
-    // (frontend/CLAUDE.md, "Erros"), so even a failed send can leave it in
-    // the history, unanswered — this pulls that in instead of just
-    // dropping the attempt.
+
+    if (failed) {
+      // Deliberately leaves `pendingQuestion` and `streamText` as they are:
+      // any tokens that arrived before the failure stay on screen, the error
+      // shows underneath, and `pendingQuestion` doubles as the text the
+      // "tentar de novo" button resends (frontend/CLAUDE.md, "Erros").
+      setSending(false);
+      return;
+    }
+
+    // `done` means the agent's reply was recorded — refetch the
+    // authoritative history and let it replace the optimistic
+    // `pendingQuestion`/`streamText` view.
     await refreshHistory();
     setPendingQuestion(null);
+    setStreamText("");
+    setStreamCitations(new Map());
+    setToolStatus(null);
     setSending(false);
+  }
+
+  // Updates the vote locally instead of refetching the whole history —
+  // `POST /api/mensagens/{id}/feedback` itself already persisted it
+  // (frontend/CLAUDE.md, "Citações e feedback": "vale a última nota").
+  function handleFeedbackVoted(mensagemId: string, nota: Feedback["nota"]) {
+    setMessages((prev) =>
+      prev.map((mensagem) =>
+        mensagem.id === mensagemId ? { ...mensagem, feedback: nota } : mensagem,
+      ),
+    );
   }
 
   useEffect(() => {
@@ -116,18 +185,48 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
     <div className="flex flex-1 flex-col gap-4">
       <Disclaimer />
       <div className="flex-1">
-        <MessageList messages={messages} pendingQuestion={pendingQuestion} sending={sending} />
+        <MessageList
+          messages={messages}
+          pendingQuestion={pendingQuestion}
+          sending={sending}
+          toolStatus={toolStatus}
+          streamText={streamText}
+          streamCitations={streamCitations}
+          onCitationClick={setSelectedCitation}
+          onFeedbackVoted={handleFeedbackVoted}
+        />
       </div>
       {sendError && (
-        <p role="alert" className="text-sm text-destructive">
-          {sendError}
-        </p>
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {sendError}
+          </p>
+          {pendingQuestion && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => submit(pendingQuestion)}
+              disabled={sending}
+            >
+              Tentar de novo
+            </Button>
+          )}
+        </div>
       )}
       <MessageComposer
         value={draft}
         onChange={setDraft}
         onSubmit={() => submit(draft)}
         disabled={sending}
+      />
+      <CitationPanel
+        citacao={selectedCitation}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedCitation(null);
+          }
+        }}
       />
     </div>
   );

@@ -12,3 +12,6 @@ export type Conversa = components["schemas"]["Conversa"];
 export type ConversaResumo = components["schemas"]["ConversaResumo"];
 export type Cidade = components["schemas"]["Cidade"];
 export type NovaMensagem = components["schemas"]["NovaMensagem"];
+export type Citacao = components["schemas"]["Citacao"];
+export type Trecho = components["schemas"]["Trecho"];
+export type Feedback = components["schemas"]["Feedback"];

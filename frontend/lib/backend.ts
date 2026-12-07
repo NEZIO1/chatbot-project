@@ -37,3 +37,35 @@ export function getBackendClient(): Client<paths> {
   });
   return client;
 }
+
+function requireBackendConfig(): { baseUrl: string; apiKey: string } {
+  const baseUrl = process.env.BACKEND_URL;
+  const apiKey = process.env.BACKEND_API_KEY;
+  if (!baseUrl || !apiKey) {
+    throw new Error("BACKEND_URL and BACKEND_API_KEY must be set");
+  }
+  return { baseUrl, apiKey };
+}
+
+/**
+ * Plain `fetch` to the backend, bypassing `openapi-fetch`. Only the SSE
+ * route (`app/api/conversas/[id]/mensagens/route.ts`) uses this: `openapi-
+ * fetch` decides how to read the body from the response's `Content-Type`
+ * (`response.json()` for JSON, `response.text()` otherwise), and either way
+ * that means reading the whole response into memory first. For
+ * `text/event-stream` that would buffer the entire stream before the route
+ * could forward a single byte — exactly the accumulation the BFF rule
+ * forbids ("repasse o stream sem acumular"). A plain `fetch` call instead
+ * hands back `response.body` as a live `ReadableStream`, which the route
+ * pipes straight into its own `Response` as tokens arrive.
+ *
+ * Every other BFF route keeps using `getBackendClient()` above — this
+ * exists only where the response body must stay a stream.
+ */
+export function fetchBackendRaw(path: string, init: RequestInit): Promise<Response> {
+  const { baseUrl, apiKey } = requireBackendConfig();
+  return fetch(new URL(path, baseUrl), {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${apiKey}` },
+  });
+}

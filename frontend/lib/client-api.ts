@@ -1,5 +1,6 @@
 import { describeApiError } from "./api-error";
-import type { Conversa, ConversaResumo, Mensagem } from "./types";
+import { readSseStream, type SseEvent } from "./sse";
+import type { Conversa, ConversaResumo, Feedback, Trecho } from "./types";
 
 /**
  * Thrown by every function in this module. `message` is already the
@@ -44,13 +45,70 @@ export function fetchConversation(id: string): Promise<Conversa> {
 }
 
 /**
- * `POST /api/conversas/{id}/mensagens` — asks a question and gets the
- * assistant's full reply back as one JSON object (no streaming in F3).
+ * `POST /api/conversas/{id}/mensagens` — asks a question and streams the
+ * assistant's reply. Calls `onEvent` once per SSE event
+ * (`tool_call`/`token`/`citation`/`done`/`error`, in that order — `lib/
+ * sse.ts`) as it arrives, and resolves once the stream ends, however it
+ * ended: a `done` event, an `error` event, or just the connection closing.
+ *
+ * Throws `ApiError` only for a failure the BFF route reports as an HTTP
+ * status *before* any streaming starts — 401/404/422/429/503
+ * (`frontend/CLAUDE.md`, "Erros"). A failure *after* the stream starts never
+ * throws: it arrives as an `error` event instead, for the caller's
+ * `onEvent` to handle (the backend answers 200 either way, since the body
+ * is already committed to streaming by then).
  */
-export function sendMessage(id: string, conteudo: string): Promise<Mensagem> {
-  return requestJson<Mensagem>(`/api/conversas/${id}/mensagens`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ conteudo }),
-  });
+export async function streamMessage(
+  id: string,
+  conteudo: string,
+  onEvent: (event: SseEvent) => void,
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/conversas/${id}/mensagens`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify({ conteudo }),
+    });
+  } catch {
+    throw new ApiError(
+      "Não foi possível falar com o servidor agora. Verifique sua conexão e tente de novo.",
+    );
+  }
+
+  if (!response.ok) {
+    throw new ApiError(await describeApiError(response));
+  }
+  if (!response.body) {
+    throw new ApiError("Não foi possível ler a resposta do servidor.");
+  }
+  await readSseStream(response.body, onEvent);
+}
+
+/** `GET /api/trechos/{id}` — the full excerpt text for the citation panel. */
+export function fetchTrecho(id: string): Promise<Trecho> {
+  return requestJson<Trecho>(`/api/trechos/${id}`, { method: "GET" });
+}
+
+/**
+ * `POST /api/mensagens/{id}/feedback` — rates an assistant reply. The
+ * route answers 204 No Content on success (`contracts/openapi.yaml`), so
+ * this doesn't go through `requestJson`, which always parses a JSON body.
+ */
+export async function sendFeedback(id: string, nota: Feedback["nota"]): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/mensagens/${id}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ nota } satisfies Feedback),
+    });
+  } catch {
+    throw new ApiError(
+      "Não foi possível falar com o servidor agora. Verifique sua conexão e tente de novo.",
+    );
+  }
+  if (!response.ok) {
+    throw new ApiError(await describeApiError(response));
+  }
 }
