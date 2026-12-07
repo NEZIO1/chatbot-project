@@ -72,3 +72,9 @@ variable "google_oauth_client_id" {
   type        = string
   default     = ""
 }
+
+variable "web_public_url" {
+  description = "Public origin of the site (AUTH_URL). Auth.js builds its OAuth callback and redirects from it."
+  type        = string
+  default     = "https://chatbot.hml.vhmac.com"
+}
