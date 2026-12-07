@@ -1,7 +1,8 @@
 """Interface between the messages endpoint and whatever answers the question.
 
-`AgentRunner` is the seam: today it is `FakeAgentRunner`, so the front can build the streaming UI;
-the real agent (tool-calling loop over `LLMClient`) plugs in behind the same interface.
+`AgentRunner` is the seam. `ToolLoopRunner` (`app/agent/loop.py`) is the real agent: a tool-calling
+loop over `LLMClient`. `FakeAgentRunner` stands in when no Google project is configured, so the
+front can build the streaming UI and the tests run without credentials.
 
 Events carry the fields of the `Evento*` schemas of `contracts/openapi.yaml`, except `done`: the
 runner does not store anything, so it cannot know the id of the stored message. `DoneEvent` only
