@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import (
     ColumnElement,
@@ -34,7 +35,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.orm import Session
 
-from app.db.models import Chunk, Diario
+from app.db.models import Chunk, Diario, Licitacao
 
 # Candidates each search gives to the fusion, and chunks the fusion hands back (spec, section 7).
 CANDIDATOS_POR_BUSCA = 20
@@ -214,3 +215,152 @@ def buscar_hibrido(
     semantica = buscar_vetorial(session, vetor, limite=CANDIDATOS_POR_BUSCA, **filtros)
     fundidos = fundir_rrf([textual, semantica])
     return carregar_trechos(session, [id_ for id_, _ in fundidos[:limite]])
+
+
+@dataclass(frozen=True)
+class TrechoComVizinhos:
+    """A chunk and the chunks right before and after it in the same gazette (None at the edges)."""
+
+    anterior: Trecho | None
+    trecho: Trecho
+    proximo: Trecho | None
+
+
+def buscar_trecho_com_vizinhos(session: Session, trecho_id: uuid.UUID) -> TrechoComVizinhos | None:
+    """The chunk with that id and its neighbours (`ordem` one before and one after), or None.
+
+    A chunk is cut at a fixed size, so a sentence, a table or a notice often continues in the next
+    chunk. Reading the neighbours is how the agent checks what a chunk leaves out.
+    """
+    alvo = select(Chunk.diario_id, Chunk.ordem).where(Chunk.id == trecho_id).subquery()
+    linhas = session.execute(
+        select(Chunk.id, Chunk.ordem, Chunk.texto, Diario.cidade_ibge, Diario.data, Diario.url_pdf)
+        .join(Diario, Diario.id == Chunk.diario_id)
+        .join(
+            alvo,
+            (Chunk.diario_id == alvo.c.diario_id)
+            & Chunk.ordem.between(alvo.c.ordem - 1, alvo.c.ordem + 1),
+        )
+        .order_by(Chunk.ordem)
+    ).all()
+    trechos = [Trecho(*linha) for linha in linhas]
+    centro = next((t for t in trechos if t.id == trecho_id), None)
+    if centro is None:
+        return None
+    return TrechoComVizinhos(
+        anterior=next((t for t in trechos if t.ordem == centro.ordem - 1), None),
+        trecho=centro,
+        proximo=next((t for t in trechos if t.ordem == centro.ordem + 1), None),
+    )
+
+
+# Sort orders of `consultar_licitacoes`. The key comes from the model, the clause from here: the
+# text the model sends is only ever used to look a clause up, never put in the SQL. Value sorts
+# leave the rows without a value last (an unknown value is neither the biggest nor the smallest).
+# The last key is the id, so a tie always gives the same order.
+ORDENACOES_LICITACOES: dict[str, tuple[ColumnElement, ...]] = {
+    "data_desc": (Licitacao.data.desc(), Licitacao.id.desc()),
+    "data_asc": (Licitacao.data.asc(), Licitacao.id.asc()),
+    "valor_desc": (Licitacao.valor.desc().nulls_last(), Licitacao.data.desc(), Licitacao.id.desc()),
+    "valor_asc": (Licitacao.valor.asc().nulls_last(), Licitacao.data.desc(), Licitacao.id.desc()),
+}
+
+
+@dataclass(frozen=True)
+class LicitacaoEncontrada:
+    """A licitacao and the chunk it was extracted from (the source a citation points to)."""
+
+    chunk_id: uuid.UUID
+    cidade_ibge: str
+    data: date
+    url_pdf: str
+    modalidade: str | None
+    numero: str | None
+    objeto: str | None
+    valor: Decimal | None
+
+
+@dataclass(frozen=True)
+class ResumoLicitacoes:
+    """Totals over every licitacao that passes the filter, not only over the rows returned.
+
+    The sums, the biggest and the smallest value ignore the licitacoes without a value: they are
+    None when `com_valor` is 0. `total` counts all of them.
+    """
+
+    total: int
+    com_valor: int
+    soma_valor: Decimal | None
+    maior_valor: Decimal | None
+    menor_valor: Decimal | None
+
+
+def consultar_licitacoes(
+    session: Session,
+    *,
+    cidade_ibge: str | None = None,
+    modalidade: str | None = None,
+    desde: date | None = None,
+    ate: date | None = None,
+    texto_objeto: str | None = None,
+    ordenar_por: str = "data_desc",
+    limite: int = 10,
+) -> tuple[list[LicitacaoEncontrada], ResumoLicitacoes]:
+    """The licitacoes that pass the filters (up to `limite`, in the order asked) and their summary.
+
+    `ordenar_por` must be a key of `ORDENACOES_LICITACOES` (KeyError otherwise: the tool validates
+    it before). `texto_objeto` is full-text over `objeto` in Portuguese and, unlike the chunk
+    search, requires every word of it (AND): it is a filter, and a loose match would inflate the
+    summary a question about totals relies on. A text of noise words only matches nothing.
+    There is no index on `to_tsvector(objeto)`: the table is small (one row per notice extracted).
+    """
+    ordem = ORDENACOES_LICITACOES[ordenar_por]
+    filtros: list[ColumnElement[bool]] = []
+    if cidade_ibge is not None:
+        filtros.append(Licitacao.cidade_ibge == cidade_ibge)
+    if modalidade is not None:
+        filtros.append(Licitacao.modalidade == modalidade)
+    if desde is not None:
+        filtros.append(Licitacao.data >= desde)
+    if ate is not None:
+        filtros.append(Licitacao.data <= ate)
+    if texto_objeto is not None:
+        filtros.append(
+            func.to_tsvector(_CONFIG_PORTUGUES, Licitacao.objeto).op("@@", is_comparison=True)(
+                func.plainto_tsquery(_CONFIG_PORTUGUES, literal(texto_objeto, Text))
+            )
+        )
+
+    linhas = session.execute(
+        select(
+            Licitacao.chunk_id,
+            Licitacao.cidade_ibge,
+            # The date of the gazette, the one a citation shows: the same as Licitacao.data.
+            Diario.data,
+            Diario.url_pdf,
+            Licitacao.modalidade,
+            Licitacao.numero,
+            Licitacao.objeto,
+            Licitacao.valor,
+        )
+        .join(Diario, Diario.id == Licitacao.diario_id)
+        .where(*filtros)
+        .order_by(*ordem)
+        .limit(limite)
+    ).all()
+
+    total, com_valor, soma, maior, menor = session.execute(
+        select(
+            func.count(),
+            func.count(Licitacao.valor),
+            func.sum(Licitacao.valor),
+            func.max(Licitacao.valor),
+            func.min(Licitacao.valor),
+        ).where(*filtros)
+    ).one()
+    return (
+        [LicitacaoEncontrada(*linha) for linha in linhas],
+        ResumoLicitacoes(
+            total=total, com_valor=com_valor, soma_valor=soma, maior_valor=maior, menor_valor=menor
+        ),
+    )
