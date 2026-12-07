@@ -12,9 +12,10 @@ Each run is one question, with its own numbering of sources. `ler_trecho` reads 
 that an earlier tool call of the same question returned, so on its own it only answers "no sources
 yet": to read a chunk with its neighbours, use the agent.
 
-Embeddings: with GCP_PROJECT_ID set, `buscar_trechos` embeds the question with the real Vertex AI
-embedder (the Application Default Credentials of `gcloud auth application-default login`; one call,
-a fraction of a cent). Without it, a fake embedder is used and the semantic half of the search is
+Embeddings: with GEMINI_API_KEY (Gemini Developer API) or GCP_PROJECT_ID (Vertex AI, with the
+Application Default Credentials of `gcloud auth application-default login`) set, `buscar_trechos`
+embeds the question with the real embedder (one call, a fraction of a cent). Without either, a fake
+embedder is used and the semantic half of the search is
 noise: only the full-text half means anything. Use it with data ingested by the same kind of
 embedder, otherwise the vectors are not comparable.
 """
@@ -44,13 +45,13 @@ def _embedder(nome: str, settings: Settings) -> Embedder:
     """
     if nome != "buscar_trechos":
         return FakeEmbedder(settings.embedding_dim)
-    if settings.gcp_project_id:
+    if settings.real_providers_enabled:
         from app.llm.vertex_embeddings import VertexEmbedder
 
         return VertexEmbedder.from_settings(settings)
     print(
-        "AVISO: GCP_PROJECT_ID não definido. Usando o embedder falso: a busca por significado "
-        "devolve ruído, só a busca por palavras vale.",
+        "AVISO: GEMINI_API_KEY e GCP_PROJECT_ID não definidos. Usando o embedder falso: a busca "
+        "por significado devolve ruído, só a busca por palavras vale.",
         file=sys.stderr,
     )
     return FakeEmbedder(settings.embedding_dim)

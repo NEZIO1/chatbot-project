@@ -205,11 +205,8 @@ class RecordingEmbedder(FakeEmbedder):
         return super().embed(texts)
 
 
-@pytest.fixture
-def real_providers(monkeypatch, wired_cli):
-    """A configured project, and the Vertex adapters replaced by stand-ins that make no call."""
-    monkeypatch.setenv("GCP_PROJECT_ID", "meu-projeto")
-    get_settings.cache_clear()
+def _stub_real_providers(monkeypatch) -> dict:
+    """The Vertex adapters replaced by stand-ins that make no call; records their settings."""
     built: dict = {"settings": []}
     embedder = RecordingEmbedder(768)
     llm = FakeLLMClient(['{"licitacoes": []}'] * 200)  # an empty extraction for any chunk
@@ -228,6 +225,22 @@ def real_providers(monkeypatch, wired_cli):
     return built
 
 
+@pytest.fixture
+def real_providers(monkeypatch, wired_cli):
+    """A configured project, and the Vertex adapters replaced by stand-ins that make no call."""
+    monkeypatch.setenv("GCP_PROJECT_ID", "meu-projeto")
+    get_settings.cache_clear()
+    return _stub_real_providers(monkeypatch)
+
+
+@pytest.fixture
+def api_key_providers(monkeypatch, wired_cli):
+    """A Gemini API key and no project, with the adapters replaced by stand-ins."""
+    monkeypatch.setenv("GEMINI_API_KEY", "chave-de-teste")
+    get_settings.cache_clear()
+    return _stub_real_providers(monkeypatch)
+
+
 @pytest.mark.parametrize(
     "args", [["run"], ["backfill", "--desde", "2026-11-25"]], ids=["run", "backfill"]
 )
@@ -243,6 +256,35 @@ def test_with_a_project_the_commands_run_without_dev_on_the_real_providers(
     # No fake-provider warning: the data written is the real thing.
     assert "FakeEmbedder" not in result.output
     assert "PULADA" not in result.output
+
+
+@pytest.mark.parametrize(
+    "args", [["run"], ["backfill", "--desde", "2026-11-25"]], ids=["run", "backfill"]
+)
+def test_with_an_api_key_and_no_project_the_commands_run_on_the_real_providers(
+    api_key_providers, wired_cli, db_session, args
+):
+    result = runner.invoke(ingest_app, args)
+
+    assert result.exit_code == 0, result.output
+    assert stored_count(db_session) > 0
+    assert api_key_providers["embedder"].batches
+    assert len(api_key_providers["llm"].calls) > 0
+    assert api_key_providers["settings"][0].gcp_project_id is None
+    assert api_key_providers["settings"][0].gemini_api_key.get_secret_value() == "chave-de-teste"
+    assert "FakeEmbedder" not in result.output
+    assert "PULADA" not in result.output
+    assert "chave-de-teste" not in result.output
+
+
+def test_dev_forces_the_fakes_even_with_an_api_key(api_key_providers, wired_cli, db_session):
+    result = runner.invoke(ingest_app, ["backfill", "--dev", "--desde", "2026-11-25"])
+
+    assert result.exit_code == 0, result.output
+    assert "FakeEmbedder" in result.output
+    assert "PULADA" in result.output
+    assert api_key_providers["settings"] == []  # the adapters were never built, so no key was used
+    assert stored_count(db_session) == 4
 
 
 def test_with_a_project_the_llm_goes_to_the_extraction(real_providers, wired_cli, db_session):
@@ -266,6 +308,7 @@ def test_without_a_project_and_without_dev_the_guard_names_the_variable(wired_cl
     result = runner.invoke(ingest_app, ["backfill", "--desde", "2026-11-25"])
 
     assert result.exit_code == 1
+    assert "GEMINI_API_KEY" in result.output
     assert "GCP_PROJECT_ID" in result.output
     assert "--dev" in result.output
     assert stored_count(db_session) == 0
@@ -277,6 +320,7 @@ def test_the_help_explains_when_dev_is_needed():
 
     output = _strip_ansi(result.output)
     assert "--dev" in output
+    assert "GEMINI_API_KEY" in output
     assert "GCP_PROJECT_ID" in output
 
 

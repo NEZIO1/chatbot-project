@@ -50,10 +50,24 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
-      # Turns on the real Vertex AI providers (spec, section 8): the agent's LLM and the
-      # question embeddings. They authenticate as the backend service account
-      # (roles/aiplatform.user, iam.tf), so no key is involved. Without this variable the app
-      # falls back to the fake agent.
+      # Turns on the real providers (spec, section 8): the agent's LLM and the question
+      # embeddings, through the Gemini Developer API with this API key. The free-trial billing
+      # account cannot pay for Vertex AI, which is why the key is the path in use. The app
+      # takes the key first when both variables are set. Without either variable it falls back
+      # to the fake agent.
+      env {
+        name = "GEMINI_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.gemini_api_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      # The Vertex AI path (roles/aiplatform.user, iam.tf, authenticated as the backend service
+      # account, no key). Unused while GEMINI_API_KEY is set; it stays so that removing the key
+      # falls back to Vertex once the billing account is paid.
       env {
         name  = "GCP_PROJECT_ID"
         value = var.project_id
@@ -73,10 +87,12 @@ resource "google_cloud_run_v2_service" "api" {
   }
 
   # A revision is rejected if the secret version does not exist yet or if the service
-  # account cannot read it, so those must be applied first.
+  # account cannot read it, so those must be applied first. gemini-api-key has no version in
+  # Terraform (its value is added by hand), so only the grant is awaited here.
   depends_on = [
     google_project_service.apis,
     google_secret_manager_secret_iam_member.backend_database_url,
+    google_secret_manager_secret_iam_member.backend_gemini_api_key,
     google_secret_manager_secret_version.database_url,
   ]
 }

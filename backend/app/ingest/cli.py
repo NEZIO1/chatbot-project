@@ -27,18 +27,20 @@ ingest_app = typer.Typer(
 FAKE_EMBEDDINGS_WARNING = (
     "AVISO: usando FakeEmbedder. Os embeddings gravados são FALSOS (vetores sem significado), "
     "então a busca semântica não funciona com estes dados. Para usar o embedder real, defina "
-    "GCP_PROJECT_ID e rode sem --dev."
+    "GEMINI_API_KEY (ou GCP_PROJECT_ID) e rode sem --dev."
 )
 
-# With a Google project configured (GCP_PROJECT_ID) the real Vertex embedder and LLM are used and
-# no flag is needed: that is how the deployed job runs. Without a project only the fakes exist, and
-# running with them has to be a conscious choice (`--dev`), never what a scheduled job does.
+# With a Gemini API key (GEMINI_API_KEY) or a Google project (GCP_PROJECT_ID) configured the real
+# embedder and LLM are used and no flag is needed: that is how the deployed job runs. Without
+# either only the fakes exist, and running with them has to be a conscious choice (`--dev`), never
+# what a scheduled job does.
 FAKE_PROVIDERS_REFUSED = (
-    "Erro: GCP_PROJECT_ID não está definido, então os provedores reais de embedding e de LLM "
-    "estão desligados. Rodar assim gravaria embeddings falsos e pularia a extração de "
-    "licitações, e os diários gravados assim não são refeitos nas próximas execuções (são pulados "
-    "pelo hash). Defina GCP_PROJECT_ID (no notebook, com as credenciais de "
-    "`gcloud auth application-default login`) ou, para desenvolvimento local, use --dev."
+    "Erro: nem GEMINI_API_KEY nem GCP_PROJECT_ID estão definidos, então os provedores reais de "
+    "embedding e de LLM estão desligados. Rodar assim gravaria embeddings falsos e pularia a "
+    "extração de licitações, e os diários gravados assim não são refeitos nas próximas execuções "
+    "(são pulados pelo hash). Defina GEMINI_API_KEY (chave do Google AI Studio) ou "
+    "GCP_PROJECT_ID (no notebook, com as credenciais de `gcloud auth application-default "
+    "login`) ou, para desenvolvimento local, use --dev."
 )
 
 DevOption = Annotated[
@@ -47,14 +49,16 @@ DevOption = Annotated[
         "--dev",
         help=(
             "Força os provedores falsos: embeddings falsos e sem extração de licitações, mesmo "
-            "com GCP_PROJECT_ID definido. Sem GCP_PROJECT_ID, é obrigatório. Só para dev."
+            "com GEMINI_API_KEY ou GCP_PROJECT_ID definidos. Sem nenhum dos dois, é obrigatório. "
+            "Só para dev."
         ),
     ),
 ]
 
 NO_LLM_WARNING = (
     "AVISO: nenhum cliente LLM configurado, então a extração de licitações foi PULADA: nenhuma "
-    "licitação será gravada. Para usar o LLM real, defina GCP_PROJECT_ID e rode sem --dev. "
+    "licitação será gravada. Para usar o LLM real, defina GEMINI_API_KEY (ou GCP_PROJECT_ID) e "
+    "rode sem --dev. "
     "Diários gravados agora não são reprocessados nas próximas execuções (são pulados pelo "
     "hash), então ficam sem licitações até haver um reprocessamento."
 )
@@ -71,7 +75,7 @@ def _build_client(settings: Settings) -> QueridoDiarioClient:
 
 
 def _build_embedder(settings: Settings) -> Embedder:
-    if settings.gcp_project_id is None:
+    if not settings.real_providers_enabled:
         typer.secho(FAKE_EMBEDDINGS_WARNING, fg=typer.colors.YELLOW, err=True)
         return FakeEmbedder(settings.embedding_dim)
     # Imported here so the Google SDK (slow to import) is only loaded by runs that use it.
@@ -81,7 +85,7 @@ def _build_embedder(settings: Settings) -> Embedder:
 
 
 def _build_llm(settings: Settings) -> LLMClient | None:
-    if settings.gcp_project_id is None:
+    if not settings.real_providers_enabled:
         # Without a client the pipeline skips the extraction.
         typer.secho(NO_LLM_WARNING, fg=typer.colors.YELLOW, err=True)
         return None
@@ -115,9 +119,9 @@ def _execute(desde: date | None, dev: bool) -> None:
     """Run the pipeline. `desde=None` means incremental (see `run_incremental`)."""
     settings = get_settings()
     if dev:
-        # --dev forces the fakes: the builders below pick them when there is no project.
-        settings = settings.model_copy(update={"gcp_project_id": None})
-    elif settings.gcp_project_id is None:
+        # --dev forces the fakes: the builders below pick them when no provider is configured.
+        settings = settings.model_copy(update={"gcp_project_id": None, "gemini_api_key": None})
+    elif not settings.real_providers_enabled:
         # No real provider is configured. Refuse before touching the API or the database: a
         # scheduled job must never write fake embeddings that later runs would not redo.
         typer.secho(FAKE_PROVIDERS_REFUSED, fg=typer.colors.RED, err=True)

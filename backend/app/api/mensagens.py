@@ -80,13 +80,15 @@ INTERNAL_DETAIL = "Erro interno do servidor. Tente novamente em instantes."
 # The provider clients of the real agent, built on the first question and kept for the life of the
 # process: a client holds a connection pool and the embedder holds the pacer of the token quota, and
 # both only work as intended when every request shares them. Keyed by the settings they are built
-# from, so another configuration (a test) never gets clients made for this one.
+# from, so another configuration (a test) never gets clients made for this one. The key holds
+# whether an API key is set, never the key itself.
 _providers_lock = threading.Lock()
 _providers: dict[tuple[object, ...], tuple[LLMClient, Embedder]] = {}
 
 
 def _vertex_providers(settings: Settings) -> tuple[LLMClient, Embedder]:
     key = (
+        settings.gemini_api_key is not None,
         settings.gcp_project_id,
         settings.llm_model,
         settings.llm_location,
@@ -107,12 +109,13 @@ def _vertex_providers(settings: Settings) -> tuple[LLMClient, Embedder]:
 
 
 def get_agent_runner(session: SessionDep, settings: SettingsDep) -> AgentRunner:
-    """The agent that answers questions: the real one when a Google project is configured.
+    """The agent that answers questions: the real one with `GEMINI_API_KEY` or `GCP_PROJECT_ID`.
 
-    Without `GCP_PROJECT_ID` it is the fake agent, so the front and the tests run with no Google
-    credential. Tests override this dependency to plug in a scripted runner.
+    The adapters pick the provider (the API key wins over Vertex). With neither variable it is the
+    fake agent, so the front and the tests run with no Google credential. Tests override this
+    dependency to plug in a scripted runner.
     """
-    if settings.gcp_project_id is None:
+    if not settings.real_providers_enabled:
         return FakeAgentRunner(session, token_delay_s=FAKE_TOKEN_DELAY_S)
     llm, embedder = _vertex_providers(settings)
     return ToolLoopRunner(session, llm, embedder, settings)

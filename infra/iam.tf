@@ -24,8 +24,9 @@ resource "google_service_account" "db" {
 }
 
 # Project-level role for the backend. Least privilege: the api and the jobs call
-# Vertex AI. The database needs no IAM: the backend reaches it over the private VPC
-# with the password from database-url.
+# Vertex AI. It is the fallback path: while the billing account is a free trial the backend
+# uses the Gemini API key below instead. The database needs no IAM: the backend reaches it
+# over the private VPC with the password from database-url.
 resource "google_project_iam_member" "backend_aiplatform_user" {
   project = var.project_id
   role    = "roles/aiplatform.user"
@@ -36,6 +37,13 @@ resource "google_project_iam_member" "backend_aiplatform_user" {
 # service account cannot read secrets it does not use.
 resource "google_secret_manager_secret_iam_member" "backend_database_url" {
   secret_id = google_secret_manager_secret.database_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.backend.email}"
+}
+
+# The api service and the ingest job (both run as this account) call the models with it.
+resource "google_secret_manager_secret_iam_member" "backend_gemini_api_key" {
+  secret_id = google_secret_manager_secret.gemini_api_key.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.backend.email}"
 }

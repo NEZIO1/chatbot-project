@@ -1070,10 +1070,55 @@ def test_another_project_gets_its_own_clients(db_session, no_providers_built):
     assert len(no_providers_built) == 4
 
 
+def test_with_a_gemini_api_key_alone_the_endpoint_uses_the_tool_loop(
+    db_session, no_providers_built
+):
+    runner = get_agent_runner(db_session, Settings(_env_file=None, gemini_api_key="chave-de-teste"))
+
+    assert isinstance(runner, ToolLoopRunner)
+    # Built with no project: the adapters pick the API-key client from the key alone.
+    assert sorted(no_providers_built) == [("embedder", None), ("llm", None)]
+
+
+def test_with_a_key_and_a_project_both_are_handed_to_the_adapters_once(
+    db_session, no_providers_built
+):
+    settings = Settings(_env_file=None, gemini_api_key="chave-de-teste", gcp_project_id="meu")
+
+    get_agent_runner(db_session, settings)
+    get_agent_runner(db_session, settings)
+
+    assert sorted(no_providers_built) == [("embedder", "meu"), ("llm", "meu")]
+
+
+def test_the_api_key_and_the_project_modes_do_not_share_clients(db_session, no_providers_built):
+    get_agent_runner(db_session, Settings(_env_file=None, gcp_project_id="meu-projeto"))
+    get_agent_runner(db_session, Settings(_env_file=None, gemini_api_key="chave-de-teste"))
+
+    assert len(no_providers_built) == 4  # a client made for Vertex never serves the key mode
+
+
+def test_the_provider_cache_does_not_hold_the_api_key(db_session, no_providers_built):
+    get_agent_runner(db_session, Settings(_env_file=None, gemini_api_key="chave-de-teste"))
+
+    assert "chave-de-teste" not in repr(mensagens._providers)
+
+
 def test_the_endpoint_answers_with_the_real_agent_when_a_google_project_is_set(
     app, http, contract, caller, conversa, no_providers_built
 ):
     use_settings(app, gcp_project_id="meu-projeto")  # no runner override: the real dependency
+
+    response = post_message(http, caller, conversa)
+
+    contract.assert_response(response, "POST", PATH)
+    assert response.json()["conteudo"] == "Resposta do agente real."
+
+
+def test_the_endpoint_answers_with_the_real_agent_when_a_gemini_api_key_is_set(
+    app, http, contract, caller, conversa, no_providers_built
+):
+    use_settings(app, gemini_api_key="chave-de-teste")
 
     response = post_message(http, caller, conversa)
 
