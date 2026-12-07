@@ -28,3 +28,23 @@ def test_the_client_is_built_for_vertex_with_explicit_project_location_and_timeo
     assert seen["location"] == "us-central1"
     assert seen["http_options"].timeout == 12_500  # milliseconds in the SDK
     assert "api_key" not in seen  # never an API key: ADC only
+
+
+def test_only_the_billing_gate_403_is_retryable_not_any_403():
+    from google.genai import errors
+
+    gate = errors.ClientError(
+        403,
+        {
+            "error": {
+                "code": 403,
+                "message": "Access requires an eligible paid billing account in a supported region",
+            }
+        },
+    )
+    other = errors.ClientError(
+        403, {"error": {"code": 403, "message": "Permission denied on resource"}}
+    )
+
+    assert _vertex_common.is_retryable(gate) is True
+    assert _vertex_common.is_retryable(other) is False

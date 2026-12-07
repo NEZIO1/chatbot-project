@@ -47,9 +47,21 @@ def new_genai_client(*, project: str, location: str, timeout_s: float) -> genai.
         ) from None
 
 
+# The 403 Vertex AI answers while it gates a billing account. On 2026-12-06 it came and went for
+# this project: the same model answered 200 and this 403 within the same minute (spec, section 8).
+# Unlike any other 403, a retry often succeeds, so it is treated as transient. Matched on the
+# provider's message because the status (PERMISSION_DENIED) is the same as a real missing grant.
+_BILLING_GATE = "eligible paid billing account"
+
+
 def is_retryable(exc: BaseException) -> bool:
-    """HTTP 429 and 5xx, connection errors and timeouts. Another 4xx will not change on retry."""
+    """HTTP 429 and 5xx, connection errors and timeouts, and the billing-gate 403.
+
+    Any other 4xx will not change on retry.
+    """
     if isinstance(exc, errors.APIError):
+        if exc.code == 403:
+            return _BILLING_GATE in (exc.message or "")
         return exc.code == 429 or 500 <= exc.code < 600
     return isinstance(exc, _TRANSPORT_ERRORS)
 
