@@ -479,7 +479,7 @@ def test_second_run_neither_calls_the_llm_nor_duplicates_licitacoes(db_session, 
 
 
 def two_candidate_chunks_text() -> str:
-    filler = "texto de enchimento sem palavra-chave " * 50  # ~1900 characters
+    filler = "texto de enchimento sem palavra-chave " * 30  # ~1140: one paragraph per chunk
     return f"Aviso de pregão nº 1/2026. {filler}\n\nDispensa de licitação nº 2/2026. {filler}"
 
 
