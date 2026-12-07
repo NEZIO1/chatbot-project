@@ -285,7 +285,89 @@ def test_requests_go_through_the_predict_method_not_embed_content():
     assert fake.models.embed_api_types == [types.EmbeddingApiType.PREDICT] * 3
 
 
-# --- which client `from_settings` builds ---------------------------------------------------------
+# --- API-key mode (Gemini Developer API) --------------------------------------------------------
+
+
+def api_key_fake(**kwargs) -> FakeGenaiClient:
+    return FakeGenaiClient(vertexai=False, **kwargs)
+
+
+def test_with_an_api_key_requests_use_the_public_embed_content_never_the_predict_entry_point():
+    fake = api_key_fake(embed=echo)
+
+    make_embedder(fake).embed(["a", "b"])
+    make_embedder(fake).embed_query("c")
+
+    assert len(fake.embed_calls) == 3
+    assert fake.models.embed_api_types == []  # the private `_embed_content` was not touched
+
+
+def test_with_an_api_key_it_is_still_one_text_per_request_with_the_same_task_types_and_dimension():
+    fake = api_key_fake(embed=echo)
+    embedder = make_embedder(fake)
+
+    embedder.embed(["um", "dois"])
+    vector = embedder.embed_query("merenda")
+
+    documents = [c for c in fake.embed_calls if c.config.task_type == "RETRIEVAL_DOCUMENT"]
+    queries = [c for c in fake.embed_calls if c.config.task_type == "RETRIEVAL_QUERY"]
+    assert sorted(c.contents for c in documents) == ["dois", "um"]  # a plain string, one per call
+    assert [c.contents for c in queries] == ["merenda"]
+    for call in fake.embed_calls:
+        assert call.model == "embed-test"
+        assert call.config.output_dimensionality == DIM
+    assert vector == vector_of("merenda")
+
+
+def test_with_an_api_key_the_vectors_come_back_in_the_order_of_the_texts():
+    texts = [f"{'x' * n}" for n in range(1, 13)]
+
+    def slow_for_the_first_ones(text, config):
+        time.sleep(0.02 * (13 - len(text)))
+        return embedding_response(vector_of(text))
+
+    fake = api_key_fake(embed=slow_for_the_first_ones)
+
+    vectors = make_embedder(fake, concurrency=6).embed(texts)
+
+    assert [v[0] for v in vectors] == [float(len(t)) for t in texts]
+
+
+def test_with_an_api_key_the_pacer_runs_on_the_estimate_alone():
+    # The Gemini Developer API answers no per-text token statistics (measured on 2026-12-06: no
+    # `statistics`, no `usage_metadata`), so there is nothing to settle the estimate with.
+    fake = api_key_fake(embed=echo)
+    pacer = RecordingPacer()
+
+    make_embedder(fake, pacer=pacer, concurrency=1).embed(["x" * 25, "y" * 5])
+
+    assert pacer.reserved == [10, 2]
+    assert pacer.settled == []
+
+
+def test_with_an_api_key_a_vector_with_another_dimension_is_an_error():
+    fake = api_key_fake(embed=lambda text, config: embedding_response(vector_of(text, 3072)))
+
+    with pytest.raises(LLMResponseError, match="3072"):
+        make_embedder(fake).embed(["a"])
+
+
+def test_with_an_api_key_a_429_is_retried_and_the_text_stays_out_of_the_error():
+    attempts = []
+
+    def flaky(text, config):
+        attempts.append(text)
+        if len(attempts) < 3:
+            raise api_error(429)
+        return embedding_response(vector_of(text))
+
+    fake = api_key_fake(embed=flaky)
+    sleeper = Sleeper()
+
+    vector = make_embedder(fake, sleeper, backoff_s=0.5).embed_query("texto-sigiloso")
+
+    assert vector == vector_of("texto-sigiloso")
+    assert sleeper.delays == [0.5, 1.0]
 
 
 def test_from_settings_with_an_api_key_builds_an_api_key_client(monkeypatch):

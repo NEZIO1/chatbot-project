@@ -1,4 +1,10 @@
-"""`Embedder` for `gemini-embedding-001` on Vertex AI, through the official `google-genai` SDK.
+"""`Embedder` for `gemini-embedding-001`, through the official `google-genai` SDK.
+
+It works on Vertex AI (Application Default Credentials) and on the Gemini Developer API (an API
+key); `Settings.gemini_api_key` picks the second, and the adapter tells the two apart by
+`client.vertexai`. Both serve the same model and take the same task types and dimension. The
+differences are in `_request` (which REST method) and in what the response reports: only Vertex
+answers per-text token statistics (see `_embed_one`).
 
 Limits, from Google's documentation (checked on 2026-12-05):
 
@@ -17,6 +23,10 @@ Limits, from Google's documentation (checked on 2026-12-05):
   numbers, CNPJs), and up to 2,889 tokens for 3,180 characters of a table. At 50,000 tokens per
   minute a few dozen chunks per minute fit, far below what 8 parallel requests can send. So the
   requests are paced by `TokenPacer` instead of being fired and retried on 429.
+
+The quota above belongs to Vertex. The Gemini Developer API has its own (per project and billing
+tier, shown in AI Studio), which is usually far larger: raise `embedding_tokens_por_minuto` once
+it is known, because the pacer is what limits the ingestion there.
 """
 
 import logging
@@ -166,29 +176,18 @@ class VertexEmbedder:
         estimated = estimate_tokens(text)
         if self._pacer is not None:
             self._pacer.reserve(estimated)
-        response = self._retry.call(
-            "embed_content",
-            # The `predict` REST method, not `embedContent`. On this project `embedContent` answers
-            # 403 PERMISSION_DENIED ("Access requires an eligible paid billing account") for
-            # gemini-embedding-001, intermittently, while `predict` serves the same model and
-            # vectors. The public `embed_content` always picks `embedContent` for a "gemini" model
-            # (google-genai 3.7.0, `_transformers.t_is_vertex_embed_content_model`), so this calls
-            # the SDK's private entry point that takes the method. The SDK version is pinned in
-            # uv.lock and `scripts/smoke_vertex.py` exercises this call. Measured on 2026-12-06:
-            # embedContent answered 403 while every predict call (over 150, two whole gazettes
-            # included) answered 200.
-            lambda: self._client.models._embed_content(
-                model=self._model,
-                contents=text,
-                embedding_api_type=types.EmbeddingApiType.PREDICT,
-                config=config,
-            ),
-        )
+        response = self._retry.call("embed_content", lambda: self._request(text, config))
         embeddings = response.embeddings or []
         if len(embeddings) != 1 or not embeddings[0].values:
             raise LLMResponseError(
                 f"Embedding response holds {len(embeddings)} vectors for 1 text, expected 1"
             )
+        # Only Vertex reports the tokens of each text. The Gemini Developer API answers neither
+        # `statistics` nor `usage_metadata` (measured on 2026-12-06), so there the pacer keeps its
+        # estimate. A text cut at 2048 tokens is not detected in either mode: Vertex has
+        # `statistics.truncated`, which is not read, and the Gemini Developer API answered a
+        # 12,000-character text (about three times the limit) with no flag at all. The ingestion
+        # keeps chunks under 2,000 characters, which is what prevents the cut.
         actual = embeddings[0].statistics.token_count if embeddings[0].statistics else None
         if self._pacer is not None and actual is not None:
             self._pacer.settle(estimated, int(actual))
@@ -197,3 +196,27 @@ class VertexEmbedder:
             # Another size would fail (or worse, be cut) at the vector(768) column.
             raise LLMResponseError(f"Embedding has {len(vector)} dimensions, expected {self._dim}")
         return vector
+
+    def _request(self, text: str, config: types.EmbedContentConfig) -> types.EmbedContentResponse:
+        if not self._client.vertexai:
+            # The Gemini Developer API: the public call, which sends `batchEmbedContents`. It
+            # takes a list of texts, but one per request keeps the pacing, the retry and the
+            # failure of one text apart from the rest, exactly as on Vertex.
+            return self._client.models.embed_content(
+                model=self._model, contents=text, config=config
+            )
+        # The `predict` REST method, not `embedContent`. On this project `embedContent` answers
+        # 403 PERMISSION_DENIED ("Access requires an eligible paid billing account") for
+        # gemini-embedding-001, intermittently, while `predict` serves the same model and
+        # vectors. The public `embed_content` always picks `embedContent` for a "gemini" model
+        # (google-genai 3.7.0, `_transformers.t_is_vertex_embed_content_model`), so this calls
+        # the SDK's private entry point that takes the method. The SDK version is pinned in
+        # uv.lock and `scripts/smoke_vertex.py` exercises this call. Measured on 2026-12-06:
+        # embedContent answered 403 while every predict call (over 150, two whole gazettes
+        # included) answered 200.
+        return self._client.models._embed_content(
+            model=self._model,
+            contents=text,
+            embedding_api_type=types.EmbeddingApiType.PREDICT,
+            config=config,
+        )
