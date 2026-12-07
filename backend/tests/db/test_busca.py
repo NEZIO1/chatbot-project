@@ -112,7 +112,7 @@ def test_fulltext_ranks_a_chunk_that_matches_more_terms_above_one_that_repeats_a
     seed, db_session
 ):
     diario = seed.diario()
-    repete = seed.chunk(diario, "Pavimentação. Pavimentação. Pavimentação asfáltica.", ordem=0)
+    repete = seed.chunk(diario, "Pavimentação asfáltica. " * 9, ordem=0)
     tres_termos = seed.chunk(
         diario, "Licitação para pavimentação, com abertura em novembro.", ordem=1
     )
