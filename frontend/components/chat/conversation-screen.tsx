@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ChatShell } from "@/components/chat/chat-shell";
 import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
+import { SideRail } from "@/components/chat/side-rail";
 import { toolCallStatusText } from "@/components/chat/status-line";
 import { ApiError, fetchConversation, streamMessage } from "@/lib/client-api";
 import type { Citacao, Feedback, Mensagem } from "@/lib/types";
@@ -182,52 +184,58 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <Disclaimer />
-      <div className="flex-1">
-        <MessageList
-          messages={messages}
-          pendingQuestion={pendingQuestion}
-          sending={sending}
-          toolStatus={toolStatus}
-          streamText={streamText}
-          streamCitations={streamCitations}
-          onCitationClick={setSelectedCitation}
-          onFeedbackVoted={handleFeedbackVoted}
+    <ChatShell
+      rail={<SideRail onPerguntaClick={submit} disabled={sending} />}
+      citationPanel={
+        <CitationPanel
+          citacao={selectedCitation}
+          onOpenChange={(open) => {
+            if (!open) {
+              setSelectedCitation(null);
+            }
+          }}
+        />
+      }
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4">
+        <Disclaimer />
+        <div className="flex-1">
+          <MessageList
+            messages={messages}
+            pendingQuestion={pendingQuestion}
+            sending={sending}
+            toolStatus={toolStatus}
+            streamText={streamText}
+            streamCitations={streamCitations}
+            onCitationClick={setSelectedCitation}
+            onFeedbackVoted={handleFeedbackVoted}
+          />
+        </div>
+        {sendError && (
+          <div className="flex flex-col items-start gap-2">
+            <p role="alert" className="text-sm text-destructive">
+              {sendError}
+            </p>
+            {pendingQuestion && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => submit(pendingQuestion)}
+                disabled={sending}
+              >
+                Tentar de novo
+              </Button>
+            )}
+          </div>
+        )}
+        <MessageComposer
+          value={draft}
+          onChange={setDraft}
+          onSubmit={() => submit(draft)}
+          disabled={sending}
         />
       </div>
-      {sendError && (
-        <div className="flex flex-col items-start gap-2">
-          <p role="alert" className="text-sm text-destructive">
-            {sendError}
-          </p>
-          {pendingQuestion && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => submit(pendingQuestion)}
-              disabled={sending}
-            >
-              Tentar de novo
-            </Button>
-          )}
-        </div>
-      )}
-      <MessageComposer
-        value={draft}
-        onChange={setDraft}
-        onSubmit={() => submit(draft)}
-        disabled={sending}
-      />
-      <CitationPanel
-        citacao={selectedCitation}
-        onOpenChange={(open) => {
-          if (!open) {
-            setSelectedCitation(null);
-          }
-        }}
-      />
-    </div>
+    </ChatShell>
   );
 }
