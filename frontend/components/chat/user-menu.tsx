@@ -1,6 +1,8 @@
 import { io } from "next/cache";
+import Image from "next/image";
 import { auth } from "@/auth";
 import { Button } from "@/components/ui/button";
+import { GoogleIcon } from "@/components/icons/google-icon";
 import { isAllowedSession } from "@/lib/allowlist";
 import { signOutAction } from "@/lib/auth-actions";
 
@@ -20,9 +22,29 @@ export async function UserMenu() {
   if (!email || !isAllowedSession(session)) {
     return null;
   }
+  // Google doesn't always return a photo, and a future provider might not
+  // have one at all: fall back to no avatar instead of a broken image.
+  const photoUrl = session.user?.image;
 
   return (
     <form action={signOutAction} className="flex min-w-0 items-center gap-2">
+      {photoUrl && (
+        <span className="relative inline-flex h-6 w-6 shrink-0">
+          <Image
+            src={photoUrl}
+            alt=""
+            width={24}
+            height={24}
+            className="h-6 w-6 rounded-full"
+          />
+          {/* Corner badge: makes it obvious this photo comes from a Google
+              account, now that login supports it. The background-colored
+              ring keeps the badge from blending into the photo. */}
+          <span className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-background ring-1 ring-background">
+            <GoogleIcon className="h-2.5 w-2.5" />
+          </span>
+        </span>
+      )}
       <span className="truncate text-xs text-muted-foreground" title={email}>
         {email}
       </span>

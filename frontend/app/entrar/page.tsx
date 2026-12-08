@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { GoogleIcon } from "@/components/icons/google-icon";
 import { safeCallbackUrl } from "@/lib/access";
 import { signInWithGoogle } from "@/lib/auth-actions";
 
@@ -51,6 +52,7 @@ async function LoginForm({ searchParams }: EntrarPageProps) {
       <form action={signInWithGoogle}>
         <input type="hidden" name="callbackUrl" value={safeCallbackUrl(callbackUrl)} />
         <Button type="submit" className="w-full">
+          <GoogleIcon />
           Entrar com Google
         </Button>
       </form>

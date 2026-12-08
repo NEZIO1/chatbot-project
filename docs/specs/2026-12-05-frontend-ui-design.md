@@ -19,6 +19,8 @@ Tudo respeita `prefers-reduced-motion`, como já pede o `frontend/CLAUDE.md`.
 
 ## Paleta
 
+**Atualização:** a paleta "Híbrido (índigo suave)" abaixo foi a escolha original desta spec, mas o @NEZIO1 optou depois por um visual "Sala de Situação" — uma única paleta escura fixa, sem light mode nem `prefers-color-scheme`. Os valores atuais estão em `frontend/app/globals.css`; a tabela abaixo fica como registro histórico da decisão original.
+
 Paleta "Híbrido (índigo suave)": neutros com uma leve mistura de azul (não é zinc puro) e um único acento índigo. Dark mode via `prefers-color-scheme`, mesma estrutura de tokens do shadcn/ui.
 
 | Token | Claro | Escuro |

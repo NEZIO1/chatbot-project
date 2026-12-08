@@ -1,41 +1,30 @@
 @import "tailwindcss";
 
 /*
- * Design tokens from `docs/specs/2026-12-05-frontend-ui-design.md`
- * ("Paleta" — "Híbrido (índigo suave)"). Light values live on `:root`;
- * dark values override them under `prefers-color-scheme: dark` — the app
- * has no manual theme toggle, so that media query is the only switch.
+ * Design tokens. Product decision: the site always renders in this dark
+ * palette ("Sala de Situação") — there is no light mode and no toggle,
+ * manual or OS-based. This supersedes the "Híbrido" palette documented in
+ * `docs/specs/2026-12-05-frontend-ui-design.md` ("Paleta").
  */
 :root {
-  --background: #ffffff;
-  --surface: #f8f8fb;
-  --border: #e5e4ea;
-  --text: #19191f;
-  --muted-foreground: #6b6b76;
-  --accent: #5b5fc7;
-  --accent-foreground: #ffffff;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0b10;
-    --surface: #16161d;
-    --border: #28282f;
-    --text: #f2f2f5;
-    --muted-foreground: #9d9da8;
-    --accent: #8488e0;
-    --accent-foreground: #0b0b10;
-    --destructive: #f87171;
-    --destructive-foreground: #0b0b10;
-  }
+  --background: #0e1116;
+  --surface: #161b22;
+  --surface-2: #1b212b;
+  --border: #262d38;
+  --text: #e7eaf0;
+  --muted-foreground: #8a93a3;
+  --accent: #5b8cff;
+  --accent-foreground: #0b1020;
+  --destructive: #f87171;
+  --destructive-foreground: #0b1020;
+  --live: #f2b544;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--text);
   --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-border: var(--border);
   --color-muted-foreground: var(--muted-foreground);
   --color-primary: var(--accent);
@@ -43,6 +32,7 @@
   --color-ring: var(--accent);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-live: var(--live);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
