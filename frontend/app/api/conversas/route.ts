@@ -1,14 +1,8 @@
 import "server-only";
 import { getBackendClient } from "@/lib/backend";
 import { backendUnavailable, forwardProblem } from "@/lib/problem";
-import { requireSession } from "@/lib/require-session";
 
 export async function POST() {
-  const denied = await requireSession();
-  if (denied) {
-    return denied;
-  }
-
   let result;
   try {
     result = await getBackendClient().POST("/v1/conversas", { cache: "no-store" });

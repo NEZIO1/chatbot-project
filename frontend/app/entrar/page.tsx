@@ -1,10 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { GoogleIcon } from "@/components/icons/google-icon";
+import { GoogleSignInForm } from "@/components/auth/google-sign-in-form";
 import { safeCallbackUrl } from "@/lib/access";
-import { signInWithGoogle } from "@/lib/auth-actions";
 
 export const metadata: Metadata = {
   title: "Entrar | Chatbot dos Diários Oficiais",
@@ -49,13 +47,7 @@ async function LoginForm({ searchParams }: EntrarPageProps) {
           <AlertDescription>{message.detail}</AlertDescription>
         </Alert>
       )}
-      <form action={signInWithGoogle}>
-        <input type="hidden" name="callbackUrl" value={safeCallbackUrl(callbackUrl)} />
-        <Button type="submit" className="w-full">
-          <GoogleIcon />
-          Entrar com Google
-        </Button>
-      </form>
+      <GoogleSignInForm callbackUrl={safeCallbackUrl(callbackUrl)} />
     </>
   );
 }

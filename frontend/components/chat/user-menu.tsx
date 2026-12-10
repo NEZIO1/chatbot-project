@@ -3,14 +3,20 @@ import Image from "next/image";
 import { auth } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { GoogleIcon } from "@/components/icons/google-icon";
+import { GoogleSignInForm } from "@/components/auth/google-sign-in-form";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isAllowedSession } from "@/lib/allowlist";
 import { signOutAction } from "@/lib/auth-actions";
 
 /**
  * Logged-in email and the "Sair" button, for the header. A Server Component
  * because it reads the session cookie: with `cacheComponents` it must be
- * rendered inside a `<Suspense>` boundary (see `app/layout.tsx`). Without a
- * valid session (the `/entrar` page) it renders nothing.
+ * rendered inside a `<Suspense>` boundary (see `app/layout.tsx`).
+ *
+ * Login no longer unlocks anything the anonymous chat doesn't already have
+ * (frontend/CLAUDE.md, "Acesso ao site") — it only identifies Guilherme and
+ * Vitor to themselves. Without a valid session this renders a "Login"
+ * affordance instead of nothing, so it doesn't read as a locked feature.
  */
 export async function UserMenu() {
   // Auth.js generates a random CSRF token while reading the session. Without
@@ -20,7 +26,25 @@ export async function UserMenu() {
   const session = await auth();
   const email = session?.user?.email;
   if (!email || !isAllowedSession(session)) {
-    return null;
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="outline" size="sm">
+            Login
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent>
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Entre para identificar sua conta. Não é necessário para usar o chat.
+            </p>
+            {/* No gated page to return to anymore: send the visitor back to
+                where they already were. */}
+            <GoogleSignInForm callbackUrl="/" />
+          </div>
+        </PopoverContent>
+      </Popover>
+    );
   }
   // Google doesn't always return a photo, and a future provider might not
   // have one at all: fall back to no avatar instead of a broken image.
