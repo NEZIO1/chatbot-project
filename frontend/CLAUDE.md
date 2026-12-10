@@ -79,7 +79,7 @@ frontend/
   lib/
     backend.ts        # server-only client for the backend API
     allowlist.ts      # ALLOWED_EMAILS parsing and checks (pure), used by auth.ts's signIn callback
-    access.ts         # LOGIN_PATH, safeCallbackUrl, publicOrigin (pure), used by the login action
+    access.ts         # LOGIN_PATH, safeCallbackUrl (pure), used by the login action
     sse.ts            # parse SSE events from the stream
     api-types.ts      # generated from contracts/openapi.yaml
   components/
