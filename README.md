@@ -13,7 +13,7 @@ Um chatbot que responde perguntas sobre os Diários Oficiais de Contagem e Betim
 
 O diário oficial é onde a prefeitura publica licitações, contratos, nomeações e decretos. É informação pública, mas chega em PDFs longos, sem busca boa e sem estrutura. O projeto lê esses diários todos os dias, organiza o conteúdo e deixa qualquer pessoa perguntar em português, com a fonte sempre à vista para conferir.
 
-**No ar:** [chatbot.hml.vhmac.com](https://chatbot.hml.vhmac.com) (acesso restrito por login, veja [Estado atual](#estado-atual)) · **API:** [api.chatbot.hml.vhmac.com/docs](https://api.chatbot.hml.vhmac.com/docs)
+**No ar:** [chatbot.hml.vhmac.com](https://chatbot.hml.vhmac.com) (acesso livre, veja [Estado atual](#estado-atual)) · **API:** [api.chatbot.hml.vhmac.com/docs](https://api.chatbot.hml.vhmac.com/docs)
 
 | Resposta com citação | Trecho citado, com o link para o PDF oficial |
 |---|---|
@@ -233,7 +233,7 @@ Estimativas feitas antes de rodar, com preços do Cloud Billing Catalog e a dens
 
 - **A chave da API nunca chega ao navegador.** O front segue o padrão BFF (Backend for Frontend): o navegador chama as rotas do próprio Next.js, e só o servidor chama a API com a chave. O módulo que fala com o backend importa `server-only`, então o build falha se um componente de cliente tentar usá-lo.
 - **Chaves de API com hash.** Uma chave por cliente (`web`, `postman`, `evals`), revogável uma a uma. O banco guarda só o SHA-256. Cada cliente só enxerga as conversas que criou.
-- **Site com login.** Login com Google pelo Auth.js. Só entram os e-mails de uma lista, conferida no login e a cada requisição. Com a lista vazia, ninguém entra. As rotas do BFF conferem a sessão de novo, para o `proxy.ts` não ser a única barreira.
+- **Chat aberto, protegido por rate limit.** Qualquer pessoa usa o chat sem login; o limite de 10 perguntas e 10 conversas novas por minuto, por chave de API, é a proteção de custo. Login com Google pelo Auth.js ainda existe, mas só identifica os dois autores: só e-mails de uma lista entram na conta, e não é preciso logar para usar o site.
 - **Banco fora da internet.** A VM do Postgres não tem IP público. A administração passa por um túnel IAP.
 - **Sem chave JSON no CI.** O GitHub Actions usa Workload Identity Federation. Código de um PR ainda não revisado roda com uma identidade que só lê, e a que escreve só é aceita na `master`.
 - **Segredos no Secret Manager.** Nenhum segredo no repositório, nos logs ou nos metadados das VMs.
@@ -381,7 +381,7 @@ Erros seguem o Problem Details (RFC 9457), com `detail` em português, pronto pa
 ## Estado atual
 
 - **Ambiente:** homologação no ar em [chatbot.hml.vhmac.com](https://chatbot.hml.vhmac.com), publicado automaticamente a cada merge na `master`.
-- **Acesso:** restrito por login Google a uma lista de e-mails, porque cada pergunta gasta a Gemini API, que é paga. Para uma demonstração, fale com um dos autores.
+- **Acesso:** o chat é aberto, sem login, com o rate limit da API como proteção de custo. O login com Google continua no ar, mas é decorativo: só identifica os autores, não libera nada que o chat anônimo já não tenha.
 - **Dados carregados:** diários de 01/12 a 04/12/2026 das duas cidades (9 diários, 1.144 trechos e 67 licitações). O sistema aceita qualquer período desde 01/09/2026. A ingestão diária está pausada por decisão de custo, porque o objetivo do projeto é demonstrar o sistema funcionando. Para retomar, basta reativar o agendamento.
 - **Evals:** desenhados, com a primeira rodada pendente.
 

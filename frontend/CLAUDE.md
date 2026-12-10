@@ -65,7 +65,7 @@ frontend/
   .nvmrc                             # Node major version (26)
   .env.example                       # variable names, no values
   auth.ts                            # Auth.js: Google provider, JWT session, signIn callback
-  proxy.ts                           # first access barrier (login redirect / 401)
+  proxy.ts                           # keeps the Auth.js session cookie read/rotated; no longer blocks anything
   app/
     page.tsx                         # chat screen
     entrar/page.tsx                  # login screen
@@ -78,9 +78,8 @@ frontend/
     api/mensagens/[id]/feedback/route.ts
   lib/
     backend.ts        # server-only client for the backend API
-    allowlist.ts      # ALLOWED_EMAILS parsing and checks (pure)
-    access.ts         # proxy decision rule (pure)
-    require-session.ts  # per-route session check for the BFF
+    allowlist.ts      # ALLOWED_EMAILS parsing and checks (pure), used by auth.ts's signIn callback
+    access.ts         # LOGIN_PATH, safeCallbackUrl, publicOrigin (pure), used by the login action
     sse.ts            # parse SSE events from the stream
     api-types.ts      # generated from contracts/openapi.yaml
   components/
@@ -105,16 +104,16 @@ No Cloud Run, as duas primeiras vêm do Terraform (tarefa I4): `BACKEND_URL` apo
 
 ## Acesso ao site
 
-O site só abre para uma lista de e-mails (spec, seção 4, "Acesso ao site"). Cada pergunta gasta a Gemini API, que é paga.
+**(2026-12-09) Decisão revertida:** o site abriu com login obrigatório para toda e qualquer pessoa (ver `docs/specs/2026-12-05-chatbot-diarios-design.md`, seção 4, para o histórico). Depois de confirmar que a allowlist tinha só os dois autores, decidimos abrir o chat: ele é de portfólio, e uma pessoa que chega pelo link não devia bater num login que não pode passar. O chat agora é aberto a qualquer visitante; a proteção de custo é o rate limit que a API já aplica (10 perguntas e 10 conversas novas por minuto, por chave, independente de sessão). O login com Google continua existindo, mas não libera mais nada: é só identidade, para Guilherme e Vitor saberem que é a própria conta.
 
-- `auth.ts` configura o Auth.js v5 (`next-auth@beta`) com o Google e sessão em cookie JWT de 7 dias. O callback `signIn` só aceita e-mail verificado pelo Google e presente em `ALLOWED_EMAILS`. Quem é recusado volta para `/entrar?error=AccessDenied`.
-- `proxy.ts` (no Next 16, o antigo `middleware.ts`) é a primeira barreira. Só `/entrar`, `/api/auth/*` e os arquivos estáticos passam sem sessão. Página sem sessão vai para `/entrar?callbackUrl=<caminho>`. Rota `/api/*` sem sessão recebe 401 em `application/problem+json`. A regra fica em `lib/access.ts`, uma função pura com teste.
-- Cada rota BFF chama `requireSession()` (`lib/require-session.ts`) antes de qualquer outra coisa e devolve o 401 sem chamar o backend. O proxy não pode ser a única barreira. Rota BFF nova precisa da mesma chamada.
-- A lista é conferida de novo a cada requisição, no proxy e nas rotas, e não só no login. Tirar um e-mail de `ALLOWED_EMAILS` corta o acesso no próximo deploy, mesmo com o cookie ainda válido.
-- `ALLOWED_EMAILS` é lida na hora do uso, nunca no carregamento do módulo. Por isso o build não precisa dela, e a mesma imagem serve para qualquer ambiente.
-- Com `cacheComponents`, quem lê a sessão numa página ou layout fica dentro de `<Suspense>`. O e-mail e o botão "Sair" são o `UserMenu` (`components/chat/user-menu.tsx`), que o layout passa ao cabeçalho.
+- `auth.ts` configura o Auth.js v5 (`next-auth@beta`) com o Google e sessão em cookie JWT de 7 dias. O callback `signIn` ainda só aceita e-mail verificado pelo Google e presente em `ALLOWED_EMAILS` — isso decide quem consegue estabelecer uma sessão, não quem pode usar o chat. Quem é recusado volta para `/entrar?error=AccessDenied`.
+- `proxy.ts` (no Next 16, o antigo `middleware.ts`) não bloqueia mais nada: toda requisição passa. Ele ainda chama `auth()`, só para o cookie de sessão continuar sendo lido e rotacionado.
+- As rotas do BFF não chamam mais nenhuma verificação de sessão antes de falar com o backend. A única proteção contra abuso é o rate limit do backend, que vale igual com ou sem login.
+- `ALLOWED_EMAILS` continua sendo lida na hora do uso, nunca no carregamento do módulo, e continua decidindo quem entra com a conta Google. Tirar um e-mail da lista só afeta quem pode logar, não quem pode usar o chat.
+- Com `cacheComponents`, quem lê a sessão numa página ou layout fica dentro de `<Suspense>`. O `UserMenu` (`components/chat/user-menu.tsx`) mostra o e-mail e o botão "Sair" quando há sessão, e um botão "Login" (que abre um popover com "Entrar com Google") quando não há.
+- `/entrar` continua existindo, mas não é mais a porta de entrada do site: nada redireciona para lá. Auth.js ainda manda alguém para `/entrar` se a conta Google for recusada (`AccessDenied`) ou se precisar de uma página própria de login/erro.
 
-Para rodar local sem login real, use um `AUTH_SECRET` qualquer, `ALLOWED_EMAILS` com um e-mail de teste e confira o bloqueio: sem sessão, `/` redireciona para `/entrar` e `POST /api/conversas` devolve 401. O login real com o Google precisa do cliente OAuth, que fica com o @euvhmac: peça `AUTH_GOOGLE_ID` e `AUTH_GOOGLE_SECRET` a ele e coloque em `frontend/.env.local`, que o git ignora. O cliente OAuth também precisa da URL `http://localhost:3000/api/auth/callback/google` como URI de redirecionamento autorizado.
+Para rodar local, `ALLOWED_EMAILS` só importa para testar o login em si (com um e-mail de teste, confira que o fluxo completa e grava a sessão). O resto do site, incluindo as rotas do BFF, funciona sem sessão alguma. O login real com o Google precisa do cliente OAuth, que fica com o @euvhmac: peça `AUTH_GOOGLE_ID` e `AUTH_GOOGLE_SECRET` a ele e coloque em `frontend/.env.local`, que o git ignora. O cliente OAuth também precisa da URL `http://localhost:3000/api/auth/callback/google` como URI de redirecionamento autorizado.
 
 ## O que a API faz e a tela precisa tratar
 

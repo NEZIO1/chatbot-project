@@ -21,9 +21,11 @@ function problem(status: number, title: string, detail: string): Response {
 }
 
 /**
- * 401 for a request without a session, or with an email that is no longer on
- * the allowlist. Used by `proxy.ts` and by every BFF route (`requireSession`),
- * always before the backend is called.
+ * 401 problem+json for "no session" / "email no longer on the allowlist".
+ * Not called by anything right now: the chat is open, so neither `proxy.ts`
+ * nor the BFF routes gate on a session anymore (frontend/CLAUDE.md, "Acesso
+ * ao site"). Left here, alongside the other small problem builders in this
+ * file, in case a future gated feature needs it again.
  */
 export function unauthorized(): Response {
   return problem(

@@ -25,7 +25,7 @@ O projeto é peça de portfólio para vaga de AI Engineer. Por isso, além de fu
 
 Cadastro aberto de usuários, alertas por e-mail, outras cidades, app mobile, ambiente de produção separado (o MVP tem só homologação). Ficam no README como próximos passos.
 
-O site, porém, não é público: só entram os e-mails liberados (seção 4, "Acesso ao site").
+O site, porém, não é público: só entram os e-mails liberados (seção 4, "Acesso ao site"). **Atualização (2026-12-09):** essa restrição foi revertida — o chat ficou aberto a qualquer visitante, ver a nota na seção 4.
 
 ## 2. Fonte de dados
 
@@ -103,7 +103,9 @@ Cada cliente só enxerga as conversas que ele criou. Conversa de outro cliente d
 
 ### Acesso ao site
 
-Decidido em 2026-12-06. O hml é demonstração de portfólio, e cada pergunta gasta a Gemini API, que é paga. Por isso o site só abre para uma lista de e-mails, hoje os dos dois donos.
+**Atualização (2026-12-09):** a decisão abaixo, de 2026-12-06, foi revertida pelo @NEZIO1 (@euvhmac: confira quando voltar, já que a seção original e o código de controle de acesso foram seus). Depois de confirmar que a allowlist tinha só os dois donos, ficou claro que o gate machucava o propósito de portfólio: um recrutador que acha o link em produção batia num login que não podia passar, sem conseguir nem experimentar o chat. A decisão nova é abrir o chat para qualquer visitante; a proteção de custo que resta é o rate limit já existente (seção "Limites" abaixo, 10 perguntas e 10 conversas novas por minuto, por chave — já valia independente de sessão). O login com Google continua existindo, mas deixou de liberar qualquer coisa: hoje só identifica os dois donos para eles mesmos, sem gatilho nenhum atrás dele. O comportamento atual está em `frontend/CLAUDE.md`, seção "Acesso ao site". O texto abaixo fica como registro da decisão original.
+
+Decidido em 2026-12-06. O hml é demonstração de portfólio, e cada pergunta gasta a Gemini API, que é paga. Por isso o site só abria para uma lista de e-mails, então os dos dois donos.
 
 - Login com Google pelo Auth.js v5 (`next-auth`, tag `beta` no npm) dentro do Next.js. A sessão fica num cookie criptografado (JWT), sem banco, e vale 7 dias.
 - Os e-mails liberados vêm da variável `ALLOWED_EMAILS`, separados por vírgula e comparados em minúsculas. Só conta e-mail verificado pelo Google (`email_verified`). Lista vazia ou ausente: ninguém entra. Isso é falha fechada (fail closed).
