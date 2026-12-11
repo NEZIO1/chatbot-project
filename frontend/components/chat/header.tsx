@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { LogoMark } from "@/components/brand/logo-mark";
 import { useCobertura } from "@/lib/use-cobertura";
 
 /**
@@ -20,7 +21,8 @@ export function Header({ userMenu }: { userMenu?: ReactNode }) {
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-3 sm:px-6">
-      <span className="text-sm font-semibold tracking-tight text-foreground">
+      <span className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
+        <LogoMark className="size-6 text-primary" />
         Chatbot dos Diários Oficiais
       </span>
       <div className="ml-auto flex min-w-0 items-center gap-4">
