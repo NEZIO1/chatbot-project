@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { BrandRail } from "@/components/chat/brand-rail";
 import { ChatShell } from "@/components/chat/chat-shell";
 import { CitationPanel } from "@/components/chat/citation-panel";
+import { LogoMark } from "@/components/brand/logo-mark";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { SideRail } from "@/components/chat/side-rail";
@@ -41,11 +43,18 @@ export default function Home() {
 
   return (
     <ChatShell
-      rail={<SideRail onPerguntaClick={startConversation} disabled={sending} />}
-      citationPanel={<CitationPanel citacao={null} onOpenChange={() => {}} />}
+      rail={<BrandRail />}
+      citationPanel={
+        <CitationPanel
+          citacao={null}
+          onOpenChange={() => {}}
+          emptyState={<SideRail onPerguntaClick={startConversation} disabled={sending} />}
+        />
+      }
     >
       <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6">
         <div className="space-y-2 text-center">
+          <LogoMark className="mx-auto size-10 text-primary" />
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Pergunte aos Diários Oficiais
           </h1>

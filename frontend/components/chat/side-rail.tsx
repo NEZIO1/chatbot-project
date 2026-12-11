@@ -16,16 +16,17 @@ type SideRailProps = {
 };
 
 /**
- * Left rail of the "Sala de Situação" layout (hidden below `md`: there's no
- * room for a persistent rail down at the 360px width this project still has
- * to support — see `frontend/CLAUDE.md`, "Interface"). Two static-ish cards:
- * example questions + data coverage, and a short "how this works" blurb.
+ * Content of the right-hand dock when no citation is selected (passed as
+ * `CitationPanel`'s `emptyState` — that component only renders this branch
+ * on `md` and up, so there's no breakpoint hiding to do here). Two
+ * static-ish cards: example questions + data coverage, and a short "how
+ * this works" blurb.
  */
 export function SideRail({ onPerguntaClick, disabled }: SideRailProps) {
   const cobertura = useCobertura();
 
   return (
-    <aside className="hidden md:flex md:flex-col md:gap-4">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-4">
         <h2 className="text-sm font-semibold text-foreground">Perguntas de exemplo</h2>
         <ul className="flex flex-col gap-1.5">
@@ -56,6 +57,6 @@ export function SideRail({ onPerguntaClick, disabled }: SideRailProps) {
           aparece. Por isso toda resposta vem com a fonte para você checar.
         </p>
       </div>
-    </aside>
+    </div>
   );
 }
