@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { io } from "next/cache";
 import Image from "next/image";
 import { auth } from "@/auth";
@@ -5,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { GoogleIcon } from "@/components/icons/google-icon";
 import { GoogleSignInForm } from "@/components/auth/google-sign-in-form";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { safeCallbackUrl } from "@/lib/access";
 import { isAllowedSession } from "@/lib/allowlist";
 import { signOutAction } from "@/lib/auth-actions";
 
@@ -27,6 +29,12 @@ export async function UserMenu() {
   const session = await auth();
   const email = session?.user?.email;
   if (!email || !isAllowedSession(session)) {
+    // `x-pathname` comes from `proxy.ts`, which runs ahead of every request —
+    // sends the visitor back to the page they were actually on (an open
+    // conversation, say) after signing in, not always `/` (Vitor's review on
+    // #60). Still validated here: a header is server-set and trustworthy,
+    // but `safeCallbackUrl` costs nothing and keeps the rule in one place.
+    const currentPath = safeCallbackUrl((await headers()).get("x-pathname"));
     return (
       <Popover>
         <PopoverTrigger asChild>
@@ -39,9 +47,7 @@ export async function UserMenu() {
             <p className="text-sm text-muted-foreground">
               Entre para identificar sua conta. Não é necessário para usar o chat.
             </p>
-            {/* No gated page to return to anymore: send the visitor back to
-                where they already were. */}
-            <GoogleSignInForm callbackUrl="/" />
+            <GoogleSignInForm callbackUrl={currentPath} />
           </div>
         </PopoverContent>
       </Popover>

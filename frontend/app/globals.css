@@ -7,6 +7,10 @@
  * `docs/specs/2026-12-05-frontend-ui-design.md` ("Paleta").
  */
 :root {
+  /* Tells the browser itself the page is dark (Vitor's review on #58), so
+     native chrome that isn't ours to style — the scrollbar, form control
+     outlines — follows along even when the visitor's OS is set to light. */
+  color-scheme: dark;
   --background: #0e1116;
   --surface: #161b22;
   --surface-2: #1b212b;

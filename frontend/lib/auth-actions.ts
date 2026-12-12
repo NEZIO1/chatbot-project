@@ -1,7 +1,7 @@
 "use server";
 
 import { signIn, signOut } from "@/auth";
-import { LOGIN_PATH, safeCallbackUrl } from "@/lib/access";
+import { safeCallbackUrl } from "@/lib/access";
 
 /** Starts the Google login, then comes back to `callbackUrl` (same-origin path). */
 export async function signInWithGoogle(formData: FormData): Promise<void> {
@@ -11,7 +11,11 @@ export async function signInWithGoogle(formData: FormData): Promise<void> {
   await signIn("google", { redirectTo });
 }
 
-/** Clears the session cookie and goes back to the login page. */
+/**
+ * Clears the session cookie and goes back to the chat — there's no gated
+ * page to leave someone stranded on (Vitor's review on #60: this used to
+ * send people to `/entrar`, from back when that really was the front door).
+ */
 export async function signOutAction(): Promise<void> {
-  await signOut({ redirectTo: LOGIN_PATH });
+  await signOut({ redirectTo: "/" });
 }
