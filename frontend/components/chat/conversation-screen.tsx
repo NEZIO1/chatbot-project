@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { BrandRail } from "@/components/chat/brand-rail";
 import { ChatShell } from "@/components/chat/chat-shell";
 import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
@@ -186,7 +185,6 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
 
   return (
     <ChatShell
-      rail={<BrandRail />}
       citationPanel={
         <CitationPanel
           citacao={selectedCitation}

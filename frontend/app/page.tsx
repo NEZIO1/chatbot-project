@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BrandRail } from "@/components/chat/brand-rail";
 import { ChatShell } from "@/components/chat/chat-shell";
 import { CitationPanel } from "@/components/chat/citation-panel";
 import { LogoMark } from "@/components/brand/logo-mark";
@@ -43,7 +42,6 @@ export default function Home() {
 
   return (
     <ChatShell
-      rail={<BrandRail />}
       citationPanel={
         <CitationPanel
           citacao={null}
