@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChatShell } from "@/components/chat/chat-shell";
-import { CitationPanel } from "@/components/chat/citation-panel";
 import { LogoMark } from "@/components/brand/logo-mark";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
@@ -40,10 +39,7 @@ export default function Home() {
   }
 
   return (
-    <ChatShell
-      showDock={false}
-      citationPanel={<CitationPanel citacao={null} onOpenChange={() => {}} />}
-    >
+    <ChatShell>
       <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6">
         <div className="space-y-2 text-center">
           <LogoMark className="mx-auto size-10 text-primary" />

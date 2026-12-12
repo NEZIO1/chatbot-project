@@ -6,7 +6,6 @@ import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ChatShell } from "@/components/chat/chat-shell";
-import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
@@ -43,8 +42,6 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   // — lets a `[n]` marker become clickable as soon as its citation arrives,
   // even before `done` (frontend/CLAUDE.md, "Citações e feedback").
   const [streamCitations, setStreamCitations] = useState<Map<number, Citacao>>(new Map());
-  // The citation whose panel is open; `null` means the panel is closed.
-  const [selectedCitation, setSelectedCitation] = useState<Citacao | null>(null);
   const startedRef = useRef(false);
 
   async function refreshHistory() {
@@ -183,19 +180,7 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   }
 
   return (
-    <ChatShell
-      showDock={selectedCitation !== null}
-      citationPanel={
-        <CitationPanel
-          citacao={selectedCitation}
-          onOpenChange={(open) => {
-            if (!open) {
-              setSelectedCitation(null);
-            }
-          }}
-        />
-      }
-    >
+    <ChatShell>
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4">
         <Disclaimer />
         <div className="flex-1">
@@ -206,7 +191,6 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
             toolStatus={toolStatus}
             streamText={streamText}
             streamCitations={streamCitations}
-            onCitationClick={setSelectedCitation}
             onFeedbackVoted={handleFeedbackVoted}
           />
         </div>
