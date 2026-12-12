@@ -41,6 +41,7 @@ export default function Home() {
 
   return (
     <ChatShell
+      showDock={false}
       citationPanel={<CitationPanel citacao={null} onOpenChange={() => {}} />}
     >
       <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6">

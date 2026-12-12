@@ -184,6 +184,7 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
 
   return (
     <ChatShell
+      showDock={selectedCitation !== null}
       citationPanel={
         <CitationPanel
           citacao={selectedCitation}

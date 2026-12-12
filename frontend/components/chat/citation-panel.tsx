@@ -84,18 +84,17 @@ export function CitationPanel({ citacao, onOpenChange }: CitationPanelProps) {
   }, [citacao]);
 
   if (isDesktop) {
+    // Nothing to dock: Guilherme's call after seeing the "nenhuma citação
+    // selecionada" hint in a preview — it read as loose, floating space. No
+    // citation means no dock at all now (`ChatShell` drops its column
+    // accordingly), not an empty one, so the thread gets that width back
+    // until there's an actual citation to show.
+    if (!citacao) {
+      return null;
+    }
     return (
-      <aside className="flex flex-col gap-4">
-        {citacao ? (
-          <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface-2 p-4">
-            <CitationContent citacao={citacao} trecho={trecho} loading={loading} error={error} />
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Nenhuma citação selecionada. Clique num número <strong>[n]</strong> numa resposta
-            para abrir o trecho aqui.
-          </p>
-        )}
+      <aside className="flex flex-col gap-4 rounded-lg border border-border bg-surface-2 p-4">
+        <CitationContent citacao={citacao} trecho={trecho} loading={loading} error={error} />
       </aside>
     );
   }
