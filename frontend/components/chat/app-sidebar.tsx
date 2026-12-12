@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { LogoMark } from "@/components/brand/logo-mark";
+import { SidebarAccordion } from "@/components/chat/sidebar-accordion";
 
 /**
  * Desktop-only (`md:` up) full-height vertical sidebar, replacing the
@@ -40,7 +41,14 @@ export function AppSidebar({ userMenu }: { userMenu?: ReactNode }) {
         </div>
       </div>
 
-      {userMenu}
+      <div className="flex flex-col gap-3">
+        {/* "Perguntas de exemplo" and "como funciona" used to live in the
+            right-hand dock's empty state — moved here (Guilherme's call) so
+            that dock is only ever about the citation, not competing for the
+            same space once a question is in flight. */}
+        <SidebarAccordion />
+        {userMenu}
+      </div>
     </aside>
   );
 }

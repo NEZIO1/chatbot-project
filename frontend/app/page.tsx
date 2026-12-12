@@ -7,7 +7,6 @@ import { CitationPanel } from "@/components/chat/citation-panel";
 import { LogoMark } from "@/components/brand/logo-mark";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
-import { SideRail } from "@/components/chat/side-rail";
 import { ApiError, createConversation } from "@/lib/client-api";
 import { PERGUNTAS_EXEMPLO } from "@/lib/example-questions";
 
@@ -42,13 +41,7 @@ export default function Home() {
 
   return (
     <ChatShell
-      citationPanel={
-        <CitationPanel
-          citacao={null}
-          onOpenChange={() => {}}
-          emptyState={<SideRail onPerguntaClick={startConversation} disabled={sending} />}
-        />
-      }
+      citationPanel={<CitationPanel citacao={null} onOpenChange={() => {}} />}
     >
       <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6">
         <div className="space-y-2 text-center">

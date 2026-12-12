@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { SquareArrowOutUpRight } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -12,14 +12,6 @@ type CitationPanelProps = {
   /** The citation whose panel is open, or `null` when the panel is closed. */
   citacao: Citacao | null;
   onOpenChange: (open: boolean) => void;
-  /**
-   * What the desktop dock shows instead of a citation when nothing is
-   * selected yet — the right-hand column doubles as the "perguntas de
-   * exemplo" / "como funciona" rail until a `[n]` is clicked. Falls back to
-   * a plain hint. Ignored on the mobile `Sheet` (it only ever opens with a
-   * citation already selected).
-   */
-  emptyState?: ReactNode;
 };
 
 /**
@@ -40,7 +32,7 @@ type CitationPanelProps = {
  * "loading" and fills in once that call resolves (F5 task notes: show the
  * citation's own data first, update with the trecho's text when it lands).
  */
-export function CitationPanel({ citacao, onOpenChange, emptyState }: CitationPanelProps) {
+export function CitationPanel({ citacao, onOpenChange }: CitationPanelProps) {
   const [trecho, setTrecho] = useState<Trecho | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -99,12 +91,10 @@ export function CitationPanel({ citacao, onOpenChange, emptyState }: CitationPan
             <CitationContent citacao={citacao} trecho={trecho} loading={loading} error={error} />
           </div>
         ) : (
-          (emptyState ?? (
-            <p className="text-sm text-muted-foreground">
-              Nenhuma citação selecionada. Clique num número <strong>[n]</strong> numa resposta
-              para abrir o trecho aqui.
-            </p>
-          ))
+          <p className="text-sm text-muted-foreground">
+            Nenhuma citação selecionada. Clique num número <strong>[n]</strong> numa resposta
+            para abrir o trecho aqui.
+          </p>
         )}
       </aside>
     );

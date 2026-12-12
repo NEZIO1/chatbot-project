@@ -69,8 +69,12 @@ export async function UserMenu() {
           </span>
         </span>
       )}
+      {/* Just the local part (before "@"): Google doesn't hand over a display
+          name before sign-in completes, and the full address is more than
+          this corner needs to show — it's still in `title` for anyone who
+          wants to confirm exactly which account. */}
       <span className="truncate text-xs text-muted-foreground" title={email}>
-        {email}
+        {email.split("@")[0]}
       </span>
       <Button type="submit" variant="outline" size="sm">
         Sair

@@ -10,7 +10,6 @@ import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
-import { SideRail } from "@/components/chat/side-rail";
 import { toolCallStatusText } from "@/components/chat/status-line";
 import { ApiError, fetchConversation, streamMessage } from "@/lib/client-api";
 import type { Citacao, Feedback, Mensagem } from "@/lib/types";
@@ -193,7 +192,6 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
               setSelectedCitation(null);
             }
           }}
-          emptyState={<SideRail onPerguntaClick={submit} disabled={sending} />}
         />
       }
     >
