@@ -183,41 +183,47 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
     <ChatShell>
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4">
         <Disclaimer />
-        <div className="flex-1">
-          <MessageList
-            messages={messages}
-            pendingQuestion={pendingQuestion}
-            sending={sending}
-            toolStatus={toolStatus}
-            streamText={streamText}
-            streamCitations={streamCitations}
-            onFeedbackVoted={handleFeedbackVoted}
+        <MessageList
+          messages={messages}
+          pendingQuestion={pendingQuestion}
+          sending={sending}
+          toolStatus={toolStatus}
+          streamText={streamText}
+          streamCitations={streamCitations}
+          onFeedbackVoted={handleFeedbackVoted}
+        />
+        {/* `mt-auto`, not the message list, soaks up the leftover height now
+            — a short conversation leaves empty space above the composer
+            instead of right below it, closer to how Claude's own chat
+            screen sits (Guilherme's words: "muito em cima"). Long enough
+            messages still push this down the normal way; nothing special
+            happens then, the page just scrolls like it already did. */}
+        <div className="mt-auto flex flex-col gap-4">
+          {sendError && (
+            <div className="flex flex-col items-start gap-2">
+              <p role="alert" className="text-sm text-destructive">
+                {sendError}
+              </p>
+              {pendingQuestion && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => submit(pendingQuestion)}
+                  disabled={sending}
+                >
+                  Tentar de novo
+                </Button>
+              )}
+            </div>
+          )}
+          <MessageComposer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={() => submit(draft)}
+            disabled={sending}
           />
         </div>
-        {sendError && (
-          <div className="flex flex-col items-start gap-2">
-            <p role="alert" className="text-sm text-destructive">
-              {sendError}
-            </p>
-            {pendingQuestion && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => submit(pendingQuestion)}
-                disabled={sending}
-              >
-                Tentar de novo
-              </Button>
-            )}
-          </div>
-        )}
-        <MessageComposer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => submit(draft)}
-          disabled={sending}
-        />
       </div>
     </ChatShell>
   );
