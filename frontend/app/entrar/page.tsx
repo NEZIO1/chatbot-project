@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { LogoMark } from "@/components/brand/logo-mark";
 import { GoogleSignInForm } from "@/components/auth/google-sign-in-form";
 import { safeCallbackUrl } from "@/lib/access";
 
@@ -55,9 +56,14 @@ async function LoginForm({ searchParams }: EntrarPageProps) {
 export default function EntrarPage({ searchParams }: EntrarPageProps) {
   return (
     <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-4 py-6 sm:px-6">
-      <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Acesso restrito</h1>
-        <p className="text-sm text-muted-foreground">Entre com a conta Google liberada.</p>
+      <div className="flex flex-col items-center gap-2 text-center">
+        <LogoMark className="size-12 text-primary" />
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Entrar com Google</h1>
+        {/* The chat itself needs no session (frontend/CLAUDE.md, "Acesso ao
+            site") — this only identifies Guilherme and Vitor to themselves. */}
+        <p className="text-sm text-muted-foreground">
+          Isso identifica sua conta. Não é necessário para usar o chat.
+        </p>
       </div>
       <Suspense fallback={<div className="h-10" aria-hidden="true" />}>
         <LoginForm searchParams={searchParams} />

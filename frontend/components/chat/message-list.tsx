@@ -1,7 +1,7 @@
-import { citationsByNumber } from "@/lib/citations";
 import type { Citacao, Feedback, Mensagem } from "@/lib/types";
+import { citationsByNumber } from "@/lib/citations";
 import { FeedbackButtons } from "./feedback-buttons";
-import { AssistantMarkdown } from "./markdown";
+import { MessageAnswer } from "./message-answer";
 import { StatusLine } from "./status-line";
 
 type MessageListProps = {
@@ -15,7 +15,6 @@ type MessageListProps = {
   streamText: string;
   /** `citation` events received so far for the in-flight reply, keyed by `n`. */
   streamCitations: Map<number, Citacao>;
-  onCitationClick: (citacao: Citacao) => void;
   onFeedbackVoted: (mensagemId: string, nota: Feedback["nota"]) => void;
 };
 
@@ -26,28 +25,18 @@ export function MessageList({
   toolStatus,
   streamText,
   streamCitations,
-  onCitationClick,
   onFeedbackVoted,
 }: MessageListProps) {
   return (
     <div className="flex flex-col gap-6">
       {messages.map((mensagem) => (
-        <MessageBubble
-          key={mensagem.id}
-          mensagem={mensagem}
-          onCitationClick={onCitationClick}
-          onFeedbackVoted={onFeedbackVoted}
-        />
+        <MessageBubble key={mensagem.id} mensagem={mensagem} onFeedbackVoted={onFeedbackVoted} />
       ))}
       {pendingQuestion && (
         <>
           <UserBubble text={pendingQuestion} />
           {streamText ? (
-            <AssistantMarkdown
-              content={streamText}
-              citations={streamCitations}
-              onCitationClick={onCitationClick}
-            />
+            <MessageAnswer content={streamText} citations={streamCitations} />
           ) : toolStatus ? (
             <StatusLine text={toolStatus} />
           ) : (
@@ -61,11 +50,9 @@ export function MessageList({
 
 function MessageBubble({
   mensagem,
-  onCitationClick,
   onFeedbackVoted,
 }: {
   mensagem: Mensagem;
-  onCitationClick: (citacao: Citacao) => void;
   onFeedbackVoted: (mensagemId: string, nota: Feedback["nota"]) => void;
 }) {
   if (mensagem.papel === "usuario") {
@@ -81,11 +68,7 @@ function MessageBubble({
 
   return (
     <div className="flex flex-col gap-2">
-      <AssistantMarkdown
-        content={mensagem.conteudo}
-        citations={citationsByNumber(mensagem.citacoes)}
-        onCitationClick={onCitationClick}
-      />
+      <MessageAnswer content={mensagem.conteudo} citations={citationsByNumber(mensagem.citacoes)} />
       <FeedbackButtons
         mensagemId={mensagem.id}
         feedback={mensagem.feedback ?? null}

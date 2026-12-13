@@ -9,11 +9,12 @@ import { isAllowedEmail } from "@/lib/allowlist";
  *   and `AUTH_GOOGLE_SECRET`, picked up by Auth.js from the environment, as
  *   do `AUTH_SECRET` and `AUTH_TRUST_HOST`. None of them is read at build time.
  * - The session is a JWT in an encrypted cookie: no database. It lasts 7 days.
- * - `signIn` is the first of two allowlist checks (the second runs on every
- *   request, in `proxy.ts` and in each BFF route).
+ * - `signIn` is now the *only* allowlist check: the chat itself is open to
+ *   anyone (frontend/CLAUDE.md, "Acesso ao site"), so this decides who can
+ *   establish a Guilherme/Vitor session, not who can use the site.
  *
- * The session already carries `session.user.email`, copied from the Google
- * profile into the token on login.
+ * The session already carries `session.user.email` and `session.user.name`,
+ * copied from the Google profile into the token on login.
  */
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [Google],

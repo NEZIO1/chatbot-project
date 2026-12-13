@@ -15,18 +15,16 @@ const COBERTURA_DESDE = "01/12/2026";
 
 /**
  * Fetches `GET /api/cidades` and formats the data-coverage line ("Contagem
- * 01/12/2026 a 04/12/2026 · Betim..."), shared by `components/chat/header.tsx`
- * (the header badge) and `components/chat/side-rail.tsx` (the rail's coverage
- * blurb) — one fetch+format implementation instead of two that could drift.
+ * 01/12/2026 a 04/12/2026 · Betim..."), shown in `components/chat/header.tsx`'s
+ * badge (mobile only — `AppSidebar` doesn't repeat it).
  *
- * Returns `null` while loading, on the login page (no session, `/api/cidades`
- * would answer 401), on fetch failure, or when there's no coverage data yet —
- * callers simply skip rendering in that case, same "informational only, fails
- * silently" behavior the header already had.
+ * Returns `null` while loading, on `/entrar` (nothing shows the badge there
+ * anyway, so it skips the fetch), on fetch failure, or when there's no
+ * coverage data yet — callers simply skip rendering in that case, same
+ * "informational only, fails silently" behavior the header already had.
  */
 export function useCobertura(): string | null {
   const [cidades, setCidades] = useState<Cidade[] | null>(null);
-  // On the login page there is no session, so `/api/cidades` would answer 401.
   const onLoginPage = usePathname() === LOGIN_PATH;
 
   useEffect(() => {

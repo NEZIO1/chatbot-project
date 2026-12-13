@@ -6,11 +6,9 @@ import { CircleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ChatShell } from "@/components/chat/chat-shell";
-import { CitationPanel } from "@/components/chat/citation-panel";
 import { Disclaimer } from "@/components/chat/disclaimer";
 import { MessageComposer } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
-import { SideRail } from "@/components/chat/side-rail";
 import { toolCallStatusText } from "@/components/chat/status-line";
 import { ApiError, fetchConversation, streamMessage } from "@/lib/client-api";
 import type { Citacao, Feedback, Mensagem } from "@/lib/types";
@@ -44,8 +42,6 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   // — lets a `[n]` marker become clickable as soon as its citation arrives,
   // even before `done` (frontend/CLAUDE.md, "Citações e feedback").
   const [streamCitations, setStreamCitations] = useState<Map<number, Citacao>>(new Map());
-  // The citation whose panel is open; `null` means the panel is closed.
-  const [selectedCitation, setSelectedCitation] = useState<Citacao | null>(null);
   const startedRef = useRef(false);
 
   async function refreshHistory() {
@@ -184,57 +180,50 @@ export function ConversationScreen({ conversaId, initialQuestion }: Conversation
   }
 
   return (
-    <ChatShell
-      rail={<SideRail onPerguntaClick={submit} disabled={sending} />}
-      citationPanel={
-        <CitationPanel
-          citacao={selectedCitation}
-          onOpenChange={(open) => {
-            if (!open) {
-              setSelectedCitation(null);
-            }
-          }}
-        />
-      }
-    >
+    <ChatShell>
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4">
         <Disclaimer />
-        <div className="flex-1">
-          <MessageList
-            messages={messages}
-            pendingQuestion={pendingQuestion}
-            sending={sending}
-            toolStatus={toolStatus}
-            streamText={streamText}
-            streamCitations={streamCitations}
-            onCitationClick={setSelectedCitation}
-            onFeedbackVoted={handleFeedbackVoted}
+        <MessageList
+          messages={messages}
+          pendingQuestion={pendingQuestion}
+          sending={sending}
+          toolStatus={toolStatus}
+          streamText={streamText}
+          streamCitations={streamCitations}
+          onFeedbackVoted={handleFeedbackVoted}
+        />
+        {/* `mt-auto`, not the message list, soaks up the leftover height now
+            — a short conversation leaves empty space above the composer
+            instead of right below it, closer to how Claude's own chat
+            screen sits (Guilherme's words: "muito em cima"). Long enough
+            messages still push this down the normal way; nothing special
+            happens then, the page just scrolls like it already did. */}
+        <div className="mt-auto flex flex-col gap-4">
+          {sendError && (
+            <div className="flex flex-col items-start gap-2">
+              <p role="alert" className="text-sm text-destructive">
+                {sendError}
+              </p>
+              {pendingQuestion && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => submit(pendingQuestion)}
+                  disabled={sending}
+                >
+                  Tentar de novo
+                </Button>
+              )}
+            </div>
+          )}
+          <MessageComposer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={() => submit(draft)}
+            disabled={sending}
           />
         </div>
-        {sendError && (
-          <div className="flex flex-col items-start gap-2">
-            <p role="alert" className="text-sm text-destructive">
-              {sendError}
-            </p>
-            {pendingQuestion && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => submit(pendingQuestion)}
-                disabled={sending}
-              >
-                Tentar de novo
-              </Button>
-            )}
-          </div>
-        )}
-        <MessageComposer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => submit(draft)}
-          disabled={sending}
-        />
       </div>
     </ChatShell>
   );
