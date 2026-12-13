@@ -28,7 +28,7 @@ export function AppSidebar({ userMenu }: { userMenu?: ReactNode }) {
           <LogoMark className="size-8 text-primary" />
           <div className="flex flex-col leading-tight">
             <span className="text-sm font-semibold text-foreground">Diários Oficiais</span>
-            <span className="text-xs text-muted-foreground/70">Contagem e Betim</span>
+            <span className="text-xs text-muted-foreground">Contagem e Betim</span>
           </div>
         </div>
 

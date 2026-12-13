@@ -30,7 +30,7 @@ export function Header({ userMenu }: { userMenu?: ReactNode }) {
           <span className="text-sm font-semibold tracking-tight text-foreground">
             Diários Oficiais
           </span>
-          <span className="text-[11px] text-muted-foreground/70">Contagem e Betim</span>
+          <span className="text-[11px] text-muted-foreground">Contagem e Betim</span>
         </span>
       </span>
       <div className="ml-auto flex min-w-0 items-center gap-4">
